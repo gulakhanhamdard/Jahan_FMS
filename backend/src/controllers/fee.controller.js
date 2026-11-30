@@ -16,6 +16,7 @@ import {
 } from "../services/fee.service";
 import { businessErrorToResponse } from "../utils/errors";
 import { Prisma } from "../../generated/prisma/client";
+import { paginationFor } from "../utils/pagination";
 
 const sendResult = (res, result, created = false) => {
   if (result.error) {
@@ -90,7 +91,7 @@ export const deleteFeeTypeController = async (req, res) => {
 
 export const getFeePlans = async (req, res) => {
   try {
-    const plans = await getAllFeePlans(req.user.id);
+    const plans = await getAllFeePlans(req.user.id, paginationFor(req.query));
     res.status(200).json(plans);
   } catch (error) {
     console.error(error);
@@ -204,7 +205,7 @@ export const getStudentInstallmentsController = async (req, res) => {
 
 export const getReceiptsController = async (req, res) => {
   try {
-    const receipts = await getReceipts(req.user.id);
+    const receipts = await getReceipts(req.user.id, paginationFor(req.query));
     res.status(200).json(receipts);
   } catch (error) {
     console.error(error);

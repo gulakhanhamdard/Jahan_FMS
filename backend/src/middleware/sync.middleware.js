@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import prisma, { inMutationTransaction } from "../prisma";
+import { resolveSyncDevice } from "../services/offline.service";
 
 const scopes = {
   classes: "classes",
@@ -59,6 +60,11 @@ export const syncMutation = (controller) => async (req, res, next) => {
   if ((key && (!uuid.test(key) || !uuid.test(deviceId ?? ""))) ||
       (base !== undefined && (!key || !/^\d{1,18}$/.test(base)))) {
     return res.status(400).json({ message: "Invalid offline sync headers." });
+  }
+
+  const deviceAccess = await resolveSyncDevice(req.user.id, deviceId);
+  if (!deviceAccess.ok) {
+    return res.status(deviceAccess.status).json({ message: deviceAccess.message });
   }
 
   const actorId = req.user.id;

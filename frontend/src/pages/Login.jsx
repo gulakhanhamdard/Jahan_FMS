@@ -11,13 +11,15 @@ const HIGHLIGHTS = [
 ];
 
 const Login = () => {
-  const { login, isAuthenticated, loading } = useAuth();
+  const { login, verifyMfa, isAuthenticated, loading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [challenge, setChallenge] = useState(null);
+  const [code, setCode] = useState("");
   const [errors, setErrors] = useState({});
   const [touched, setTouched] = useState({ email: false, password: false });
   const [formError, setFormError] = useState("");
@@ -74,7 +76,19 @@ const Login = () => {
     setIsSubmitting(true);
 
     try {
-      await login(email, password);
+      if (challenge) {
+        if (!code.trim()) {
+          setFormError("Enter the code from your authenticator app");
+          return;
+        }
+        await verifyMfa(challenge.mfaToken, code.trim());
+      } else {
+        const result = await login(email, password);
+        if (result?.mfaRequired) {
+          setChallenge(result);
+          return;
+        }
+      }
       navigate(from, { replace: true });
     } catch (error) {
       setFormError(error.message || "Unable to sign in");
@@ -174,7 +188,42 @@ const Login = () => {
                 </div>
               )}
 
-              <form className="space-y-5" onSubmit={handleSubmit}>
+              {challenge ? (
+                <form className="space-y-5" onSubmit={handleSubmit}>
+                  <p className="text-sm text-muted">
+                    Enter the six-digit code from your authenticator app, or an unused recovery code.
+                  </p>
+                  <div>
+                    <label htmlFor="mfa-code" className="mb-2 block text-sm font-medium text-content">
+                      Verification code
+                    </label>
+                    <input
+                      id="mfa-code"
+                      name="one-time-code"
+                      autoComplete="one-time-code"
+                      value={code}
+                      onChange={(event) => setCode(event.target.value)}
+                      placeholder="000000"
+                      className="input !px-4 !py-3"
+                    />
+                  </div>
+                  <button type="submit" disabled={isSubmitting} className="btn btn-primary w-full !py-3">
+                    {isSubmitting ? "Verifying…" : "Verify and sign in"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChallenge(null);
+                      setCode("");
+                      setFormError("");
+                    }}
+                    className="w-full rounded text-sm font-semibold text-brand-strong hover:underline focus-visible:ring-2 focus-visible:ring-brand"
+                  >
+                    Use a different account
+                  </button>
+                </form>
+              ) : (
+                <form className="space-y-5" onSubmit={handleSubmit}>
                 <div>
                   <label htmlFor="email" className="mb-2 block text-sm font-medium text-content">
                     Email address
@@ -256,7 +305,8 @@ const Login = () => {
                 >
                   {isSubmitting ? "Signing in…" : "Sign in"}
                 </button>
-              </form>
+                </form>
+              )}
             </div>
           </div>
         </section>

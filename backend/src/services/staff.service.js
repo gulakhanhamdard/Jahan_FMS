@@ -2,6 +2,7 @@ import bcrypt from "bcrypt";
 import { randomBytes } from "node:crypto";
 import prisma from "../prisma";
 import { ROLES } from "../constants/roles";
+import { paginatedResult } from "../utils/pagination";
 
 // A staff member with the TEACHER designation should be pickable as a class
 // teacher, which requires a matching login account. Create one when an email is
@@ -50,13 +51,18 @@ const formatStaff = (staff) => ({
   updatedAt: staff.updatedAt,
 });
 
-export const getAllStaff = async (userId) => {
-  const staff = await prisma.staff.findMany({
-    where: {},
-    orderBy: { name: "asc" },
-  });
+export const getAllStaff = async (_userId, pagination = null) => {
+  const [staff, total] = await Promise.all([
+    prisma.staff.findMany({
+      where: {},
+      orderBy: { name: "asc" },
+      ...(pagination ? { take: pagination.take, skip: pagination.skip } : {}),
+    }),
+    pagination ? prisma.staff.count() : Promise.resolve(0),
+  ]);
 
-  return staff.map(formatStaff);
+  const items = staff.map(formatStaff);
+  return pagination ? paginatedResult(items, total, pagination) : items;
 };
 
 export const getStaffById = async (userId, id) => {

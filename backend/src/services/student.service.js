@@ -1,9 +1,10 @@
 import bcrypt from "bcrypt";
 import prisma from "../prisma";
-import { toNumber } from "../utils/money";
+import { fromCents, sumCents, toCents, toNumber } from "../utils/money";
 import { ROLES } from "../constants/roles";
 import { sharesInstituteData, studentScope } from "../utils/scope";
 import { installmentsFor } from "./fee.service";
+import { paginatedResult } from "../utils/pagination";
 
 const formatStudent = (student) => ({
   id: student.id,
@@ -66,14 +67,11 @@ const formatInstallment = (installment, discountAmount = 0) => ({
 });
 
 const formatFeePlan = (plan) => {
-  const paidAmount = plan.installments.reduce(
-    (sum, installment) => sum + toNumber(installment.paidAmount),
-    0,
-  );
-  const totalAmount = toNumber(plan.totalAmount);
-  const discountAmount = toNumber(plan.discountAmount);
-  const balance = totalAmount - paidAmount;
-  const planStatus = balance <= 0 ? "PAID" : paidAmount > 0 ? "PARTIAL" : "PENDING";
+  const paidCents = sumCents(plan.installments.map((item) => item.paidAmount));
+  const totalCents = toCents(plan.totalAmount);
+  const discountCents = toCents(plan.discountAmount);
+  const balanceCents = totalCents - paidCents;
+  const planStatus = balanceCents <= 0 ? "PAID" : paidCents > 0 ? "PARTIAL" : "PENDING";
 
   return {
     id: plan.id,
@@ -83,22 +81,22 @@ const formatFeePlan = (plan) => {
       amount: toNumber(plan.feeType.amount),
       period: plan.feeType.period,
     },
-    totalAmount,
-    grossAmount: totalAmount + discountAmount,
+    totalAmount: fromCents(totalCents),
+    grossAmount: fromCents(totalCents + discountCents),
     discountType: plan.discountType,
     discountValue: toNumber(plan.discountValue),
-    discountAmount,
+    discountAmount: fromCents(discountCents),
     installmentCount: plan.installmentCount,
-    paidAmount,
-    balance,
+    paidAmount: fromCents(paidCents),
+    balance: fromCents(balanceCents),
     status: planStatus,
     installments: plan.installments.map((installment) =>
-      formatInstallment(installment, discountAmount),
+      formatInstallment(installment, fromCents(discountCents)),
     ),
   };
 };
 
-export const getAllStudents = async (userId, role, filters = {}) => {
+export const getAllStudents = async (userId, role, filters = {}, pagination = null) => {
   const { status, classId } = filters;
 
   const where = { ...studentScope(role, userId) };
@@ -111,21 +109,26 @@ export const getAllStudents = async (userId, role, filters = {}) => {
     where.classId = Number(classId);
   }
 
-  const students = await prisma.student.findMany({
-    where,
-    include: {
-      class: studentClassInclude,
-      account: { select: { id: true, email: true } },
-    },
-    orderBy: { name: "asc" },
-  });
+  const [students, total] = await Promise.all([
+    prisma.student.findMany({
+      where,
+      include: {
+        class: studentClassInclude,
+        account: { select: { id: true, email: true } },
+      },
+      orderBy: { name: "asc" },
+      ...(pagination ? { take: pagination.take, skip: pagination.skip } : {}),
+    }),
+    pagination ? prisma.student.count({ where }) : Promise.resolve(0),
+  ]);
 
-  return students.map(formatStudent);
+  const items = students.map(formatStudent);
+  return pagination ? paginatedResult(items, total, pagination) : items;
 };
 
-export const hasAdmissionNumber = async (userId, admissionNo) => {
+export const hasAdmissionNumber = async (_userId, admissionNo) => {
   const student = await prisma.student.findFirst({
-    where: { userId, admissionNo },
+    where: { admissionNo },
     select: { id: true },
   });
 
@@ -162,8 +165,8 @@ export const getStudentById = async (userId, id, role) => {
     return null;
   }
 
-  const refundedAmount = student.refunds
-    ? student.refunds.reduce((sum, refund) => sum + toNumber(refund.amount), 0)
+  const refundedCents = student.refunds
+    ? sumCents(student.refunds.map((refund) => refund.amount))
     : 0;
 
   if (isTeacher) {
@@ -180,7 +183,7 @@ export const getStudentById = async (userId, id, role) => {
       refundedOn: refund.refundedOn,
       createdAt: refund.createdAt,
     })),
-    totalRefunded: refundedAmount,
+    totalRefunded: fromCents(refundedCents),
   };
 };
 
@@ -303,6 +306,22 @@ export const deleteStudent = async (userId, role, id) => {
     return { error: "STUDENT_DELETE_FORBIDDEN" };
   }
 
+  // Deleting a student with receipts would leave income in the ledger with no
+  // owner and would make refunds impossible to trace.
+  const [receiptCount, refundCount, paidInstallmentCount] = await Promise.all([
+    prisma.receipt.count({
+      where: { installments: { some: { studentFee: { studentId: existing.id } } } },
+    }),
+    prisma.refund.count({ where: { studentId: existing.id } }),
+    prisma.feeInstallment.count({
+      where: { studentFee: { studentId: existing.id }, paidAmount: { gt: 0 } },
+    }),
+  ]);
+
+  if (receiptCount > 0 || refundCount > 0 || paidInstallmentCount > 0) {
+    return { error: "STUDENT_HAS_FINANCIAL_HISTORY" };
+  }
+
   await prisma.student.delete({ where: { id: Number(id) } });
 
   return true;
@@ -317,7 +336,7 @@ export const getTotalPaidForStudent = async (userId, studentId) => {
     select: { paidAmount: true },
   });
 
-  return installments.reduce((sum, installment) => sum + toNumber(installment.paidAmount), 0);
+  return fromCents(sumCents(installments.map((installment) => installment.paidAmount)));
 };
 
 export const linkStudentAccount = async (userId, role, studentId, accountData) => {

@@ -1,6 +1,7 @@
 import bcrypt from "bcrypt";
 import prisma from "../prisma";
 import { ROLES } from "../constants/roles";
+import { paginatedResult } from "../utils/pagination";
 
 const publicUserSelect = {
   id: true,
@@ -11,14 +12,20 @@ const publicUserSelect = {
   avatarUrl: true,
   createdAt: true,
   deactivatedAt: true,
+  mfaEnabled: true,
 };
 
-export const getAllUsers = async () => {
-  const users = await prisma.user.findMany({
-    select: publicUserSelect,
-  });
+export const getAllUsers = async (pagination = null) => {
+  const [users, total] = await Promise.all([
+    prisma.user.findMany({
+      select: publicUserSelect,
+      orderBy: { id: "asc" },
+      ...(pagination ? { take: pagination.take, skip: pagination.skip } : {}),
+    }),
+    pagination ? prisma.user.count() : Promise.resolve(0),
+  ]);
 
-  return users;
+  return pagination ? paginatedResult(users, total, pagination) : users;
 };
 
 export const getTeachers = async () => {
@@ -66,6 +73,7 @@ export const loginUserService = async (email, password) => {
   return {
     user: Object.fromEntries(Object.keys(publicUserSelect).map((field) => [field, user[field]])),
     sessionVersion: user.sessionVersion,
+    mfaEnabled: Boolean(user.mfaEnabled),
   };
 };
 

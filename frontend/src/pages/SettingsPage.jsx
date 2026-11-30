@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import OfflineAccessSettings from "../components/OfflineAccessSettings";
+import MfaSettings from "../components/MfaSettings";
 import { api } from "../api/client";
 import { showMutationFeedback } from "../api/mutationFeedback";
 import PageHeader from "../components/PageHeader";
@@ -467,6 +468,10 @@ const SettingsPage = () => {
             </div>
           </SectionCard>
         </div>
+      </div>
+
+      <div className="mt-6">
+        <MfaSettings />
       </div>
 
       {isAdmin && (

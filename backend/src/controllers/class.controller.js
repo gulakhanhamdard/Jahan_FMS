@@ -14,10 +14,11 @@ import {
   deleteCourseMaterial,
 } from "../services/class.service";
 import { businessErrorToResponse } from "../utils/errors";
+import { paginationFor } from "../utils/pagination";
 
 export const getClasses = async (req, res) => {
   try {
-    const classes = await getAllClasses(req.user.id, req.user.role);
+    const classes = await getAllClasses(req.user.id, req.user.role, paginationFor(req.query));
     res.status(200).json(classes);
   } catch (error) {
     console.error(error);

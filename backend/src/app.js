@@ -27,6 +27,7 @@ const allowedOrigins = new Set(
 app.use(helmet());
 app.use(
   cors({
+    credentials: true,
     origin(origin, callback) {
       callback(null, !origin || allowedOrigins.has(origin));
     },

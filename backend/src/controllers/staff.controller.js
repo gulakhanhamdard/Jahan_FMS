@@ -7,10 +7,11 @@ import {
 } from "../services/staff.service";
 import { businessErrorToResponse } from "../utils/errors";
 import { Prisma } from "../../generated/prisma/client";
+import { paginationFor } from "../utils/pagination";
 
 export const getStaffList = async (req, res) => {
   try {
-    const staff = await getAllStaff(req.user.id);
+    const staff = await getAllStaff(req.user.id, paginationFor(req.query));
     res.status(200).json(staff);
   } catch (error) {
     console.error(error);

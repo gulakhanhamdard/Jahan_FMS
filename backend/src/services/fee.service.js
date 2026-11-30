@@ -1,5 +1,6 @@
 import prisma from "../prisma";
-import { toNumber } from "../utils/money";
+import { fromCents, sumCents, toCents, toNumber } from "../utils/money";
+import { paginatedResult } from "../utils/pagination";
 import { kabulMonthStart, parseKabulDate } from "../utils/kabulDate";
 import { randomUUID } from "node:crypto";
 
@@ -21,31 +22,29 @@ const formatInstallment = (installment) => ({
   status: installment.status,
 });
 
-const money = (amount) => Math.round((Number(amount) + Number.EPSILON) * 100) / 100;
-
-const getDiscountAmount = (totalAmount, discountType, discountValue) => {
+const getDiscountCents = (totalCents, discountType, discountValue) => {
   if (discountType === "PERCENTAGE") {
-    return money((totalAmount * discountValue) / 100);
+    return Math.round((totalCents * Number(discountValue)) / 100);
   }
   if (discountType === "FIXED") {
-    return money(discountValue);
+    return toCents(discountValue);
   }
   return 0;
 };
 
 export const installmentsFor = (totalAmount, installmentCount) => {
   const count = Math.max(1, Number(installmentCount) || 1);
+  const totalCents = toCents(totalAmount);
 
   if (count === 1) {
-    return [{ amount: totalAmount, dueDate: new Date() }];
+    return [{ amount: fromCents(totalCents), dueDate: new Date() }];
   }
 
-  const perInstallment = Math.round(totalAmount * 100) / 100 / count;
-  const base = Math.round(perInstallment * 100) / 100;
-  const last = Math.round((totalAmount - base * (count - 1)) * 100) / 100;
+  const baseCents = Math.floor(totalCents / count);
+  const lastCents = totalCents - baseCents * (count - 1);
 
   const amounts = Array.from({ length: count }, (_, index) =>
-    index === count - 1 ? last : base,
+    fromCents(index === count - 1 ? lastCents : baseCents),
   );
 
   const now = new Date();
@@ -130,42 +129,45 @@ export const deleteFeeType = async (userId, id) => {
   return true;
 };
 
-export const getAllFeePlans = async (userId) => {
-  const plans = await prisma.studentFee.findMany({
-    where: {},
-    include: {
-      student: { select: { id: true, admissionNo: true, name: true } },
-      feeType: { select: { id: true, name: true } },
-      installments: { select: { paidAmount: true, status: true } },
-    },
-    orderBy: { createdAt: "desc" },
-  });
+export const getAllFeePlans = async (_userId, pagination = null) => {
+  const [plans, total] = await Promise.all([
+    prisma.studentFee.findMany({
+      where: {},
+      include: {
+        student: { select: { id: true, admissionNo: true, name: true } },
+        feeType: { select: { id: true, name: true } },
+        installments: { select: { paidAmount: true, status: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      ...(pagination ? { take: pagination.take, skip: pagination.skip } : {}),
+    }),
+    pagination ? prisma.studentFee.count() : Promise.resolve(0),
+  ]);
 
-  return plans.map((plan) => {
-    const paidAmount = plan.installments.reduce(
-      (sum, installment) => sum + toNumber(installment.paidAmount),
-      0,
-    );
-    const totalAmount = toNumber(plan.totalAmount);
-    const balance = totalAmount - paidAmount;
-    const discountAmount = toNumber(plan.discountAmount);
+  const items = plans.map((plan) => {
+    const paidCents = sumCents(plan.installments.map((item) => item.paidAmount));
+    const totalCents = toCents(plan.totalAmount);
+    const balanceCents = totalCents - paidCents;
+    const discountCents = toCents(plan.discountAmount);
 
     return {
       id: plan.id,
       student: plan.student,
       feeType: plan.feeType,
-      totalAmount,
-      grossAmount: money(totalAmount + discountAmount),
+      totalAmount: fromCents(totalCents),
+      grossAmount: fromCents(totalCents + discountCents),
       discountType: plan.discountType,
       discountValue: toNumber(plan.discountValue),
-      discountAmount,
+      discountAmount: fromCents(discountCents),
       installmentCount: plan.installmentCount,
-      paidAmount,
-      balance,
-      status: balance <= 0 ? "PAID" : paidAmount > 0 ? "PARTIAL" : "PENDING",
+      paidAmount: fromCents(paidCents),
+      balance: fromCents(balanceCents),
+      status: balanceCents <= 0 ? "PAID" : paidCents > 0 ? "PARTIAL" : "PENDING",
       createdAt: plan.createdAt,
     };
   });
+
+  return pagination ? paginatedResult(items, total, pagination) : items;
 };
 
 const planInclude = {
@@ -177,27 +179,24 @@ const planInclude = {
 };
 
 const formatPlan = (plan) => {
-  const paidAmount = plan.installments.reduce(
-    (sum, installment) => sum + toNumber(installment.paidAmount),
-    0,
-  );
-  const totalAmount = toNumber(plan.totalAmount);
-  const balance = totalAmount - paidAmount;
-  const discountAmount = toNumber(plan.discountAmount);
+  const paidCents = sumCents(plan.installments.map((item) => item.paidAmount));
+  const totalCents = toCents(plan.totalAmount);
+  const balanceCents = totalCents - paidCents;
+  const discountCents = toCents(plan.discountAmount);
 
   return {
     id: plan.id,
     student: plan.student,
     feeType: plan.feeType,
-    totalAmount,
-    grossAmount: money(totalAmount + discountAmount),
+    totalAmount: fromCents(totalCents),
+    grossAmount: fromCents(totalCents + discountCents),
     discountType: plan.discountType,
     discountValue: toNumber(plan.discountValue),
-    discountAmount,
+    discountAmount: fromCents(discountCents),
     installmentCount: plan.installmentCount,
-    paidAmount,
-    balance,
-    status: balance <= 0 ? "PAID" : paidAmount > 0 ? "PARTIAL" : "PENDING",
+    paidAmount: fromCents(paidCents),
+    balance: fromCents(balanceCents),
+    status: balanceCents <= 0 ? "PAID" : paidCents > 0 ? "PARTIAL" : "PENDING",
     installments: plan.installments.map(formatInstallment),
     createdAt: plan.createdAt,
   };
@@ -255,17 +254,12 @@ export const createFeePlan = async (
       return { error: "PLAN_EXISTS" };
     }
 
-    const grossAmount =
-      totalAmount !== undefined ? money(totalAmount) : money(feeType.amount);
-    const discountAmount = getDiscountAmount(
-      grossAmount,
-      discountType,
-      Number(discountValue),
-    );
-    if (discountAmount > grossAmount) {
+    const grossCents = toCents(totalAmount !== undefined ? totalAmount : feeType.amount);
+    const discountCents = getDiscountCents(grossCents, discountType, discountValue);
+    if (discountCents > grossCents) {
       return { error: "DISCOUNT_EXCEEDS_TOTAL" };
     }
-    const planTotal = money(grossAmount - discountAmount);
+    const planTotal = fromCents(grossCents - discountCents);
     const count = installmentCount !== undefined ? Number(installmentCount) : 1;
     const schedule = installmentsFor(planTotal, count);
 
@@ -276,7 +270,7 @@ export const createFeePlan = async (
         totalAmount: planTotal,
         discountType,
         discountValue: discountType === "NONE" ? 0 : Number(discountValue),
-        discountAmount,
+        discountAmount: fromCents(discountCents),
         installmentCount: count,
         userId,
         installments: {
@@ -341,25 +335,24 @@ export const updateFeePlan = async (
       nextFeeTypeId = feeType.id;
     }
 
-    const nextGross = money(
+    const nextGrossCents =
       totalAmount !== undefined
-        ? totalAmount
-        : toNumber(plan.totalAmount) + toNumber(plan.discountAmount),
-    );
+        ? toCents(totalAmount)
+        : toCents(plan.totalAmount) + toCents(plan.discountAmount);
     const nextDiscountType = discountType ?? plan.discountType;
     const nextDiscountValue =
       nextDiscountType === "NONE"
         ? 0
         : Number(discountValue ?? plan.discountValue);
-    const nextDiscountAmount = getDiscountAmount(
-      nextGross,
+    const nextDiscountCents = getDiscountCents(
+      nextGrossCents,
       nextDiscountType,
       nextDiscountValue,
     );
-    if (nextDiscountAmount > nextGross) {
+    if (nextDiscountCents > nextGrossCents) {
       return { error: "DISCOUNT_EXCEEDS_TOTAL" };
     }
-    const nextTotal = money(nextGross - nextDiscountAmount);
+    const nextTotal = fromCents(nextGrossCents - nextDiscountCents);
     const nextCount =
       installmentCount !== undefined
         ? Math.max(1, Number(installmentCount))
@@ -376,7 +369,7 @@ export const updateFeePlan = async (
         totalAmount: nextTotal,
         discountType: nextDiscountType,
         discountValue: nextDiscountValue,
-        discountAmount: nextDiscountAmount,
+        discountAmount: fromCents(nextDiscountCents),
         installmentCount: nextCount,
       },
     });
@@ -446,13 +439,18 @@ export const collectFeePayment = async (
       return { error: "INSTALLMENT_NOT_FOUND" };
     }
 
-    const remaining = toNumber(installment.amount) - toNumber(installment.paidAmount);
-    if (remaining <= 0) {
+    const amountCents = toCents(installment.amount);
+    const paidCents = toCents(installment.paidAmount);
+    const remainingCents = amountCents - paidCents;
+    if (remainingCents <= 0) {
       return { error: "INSTALLMENT_ALREADY_PAID" };
     }
 
-    const payAmount = Number(amount);
-    if (payAmount > remaining) {
+    const payCents = toCents(amount);
+    if (!Number.isFinite(payCents) || payCents <= 0) {
+      return { error: "RECEIPT_INVALID_AMOUNT" };
+    }
+    if (payCents > remainingCents) {
       return { error: "AMOUNT_EXCEEDS_REMAINING" };
     }
 
@@ -461,7 +459,7 @@ export const collectFeePayment = async (
     const receipt = await tx.receipt.create({
       data: {
         number: `RC-PENDING-${randomUUID()}`,
-        amount: payAmount,
+        amount: fromCents(payCents),
         paidAt: paidOn,
         notes: notes ?? null,
         userId,
@@ -474,13 +472,13 @@ export const collectFeePayment = async (
       data: { number: receiptNumber },
     });
 
-    const newPaidAmount = toNumber(installment.paidAmount) + payAmount;
-    const newStatus = newPaidAmount >= toNumber(installment.amount) - 0.001 ? "PAID" : "PARTIAL";
+    const newPaidCents = paidCents + payCents;
+    const newStatus = installmentStatusForCents(amountCents, newPaidCents);
 
     const updatedInstallment = await tx.feeInstallment.update({
       where: { id: installment.id },
       data: {
-        paidAmount: newPaidAmount,
+        paidAmount: fromCents(newPaidCents),
         status: newStatus,
         paidAt: paidOn,
         receiptId: receipt.id,
@@ -504,9 +502,9 @@ export const collectFeePayment = async (
   });
 };
 
-const installmentStatusFor = (amount, paidAmount) => {
-  if (paidAmount >= toNumber(amount) - 0.001) return "PAID";
-  if (paidAmount > 0) return "PARTIAL";
+const installmentStatusForCents = (amountCents, paidCents) => {
+  if (paidCents >= amountCents) return "PAID";
+  if (paidCents > 0) return "PARTIAL";
   return "PENDING";
 };
 
@@ -525,24 +523,21 @@ const receiptInclude = {
 };
 
 const formatReceipt = (receipt) => {
-  const amount = toNumber(receipt.amount);
-  const refundedAmount = (receipt.refunds ?? []).reduce(
-    (sum, refund) => sum + toNumber(refund.amount),
-    0,
-  );
+  const amountCents = toCents(receipt.amount);
+  const refundedCents = sumCents((receipt.refunds ?? []).map((refund) => refund.amount));
 
   let refundStatus = "NONE";
-  if (refundedAmount > 0 && refundedAmount >= amount - 0.001) {
+  if (refundedCents > 0 && refundedCents >= amountCents) {
     refundStatus = "REFUNDED";
-  } else if (refundedAmount > 0) {
+  } else if (refundedCents > 0) {
     refundStatus = "PARTIAL";
   }
 
   return {
     id: receipt.id,
     number: receipt.number,
-    amount,
-    refundedAmount,
+    amount: fromCents(amountCents),
+    refundedAmount: fromCents(refundedCents),
     refundStatus,
     paidAt: receipt.paidAt,
     notes: receipt.notes,
@@ -577,7 +572,7 @@ export const getStudentInstallments = async (userId, studentId) => {
       id: installment.id,
       amount: toNumber(installment.amount),
       paidAmount: toNumber(installment.paidAmount),
-      remaining: toNumber(installment.amount) - toNumber(installment.paidAmount),
+      remaining: fromCents(toCents(installment.amount) - toCents(installment.paidAmount)),
       dueDate: installment.dueDate,
       status: installment.status,
     })),
@@ -592,7 +587,7 @@ export const updateReceipt = async (
   return prisma.$transaction(async (tx) => {
     const receipt = await tx.receipt.findFirst({
       where: { id: Number(id) },
-      include: { installments: true },
+      include: { installments: true, refunds: { select: { amount: true } } },
     });
 
     if (!receipt) {
@@ -600,11 +595,15 @@ export const updateReceipt = async (
     }
 
     const current = receipt.installments[0] ?? null;
-    const nextAmount =
-      amount !== undefined ? Number(amount) : toNumber(receipt.amount);
+    const nextAmountCents =
+      amount !== undefined ? toCents(amount) : toCents(receipt.amount);
+    const receiptRefundCents = sumCents(receipt.refunds.map((refund) => refund.amount));
 
-    if (!Number.isFinite(nextAmount) || nextAmount <= 0) {
+    if (!Number.isFinite(nextAmountCents) || nextAmountCents <= 0) {
       return { error: "RECEIPT_INVALID_AMOUNT" };
+    }
+    if (nextAmountCents < receiptRefundCents) {
+      return { error: "RECEIPT_BELOW_REFUND" };
     }
 
     let target = current;
@@ -622,43 +621,43 @@ export const updateReceipt = async (
     }
 
     const sameTarget = Boolean(current) && current.id === target.id;
-    const alreadyCounted = sameTarget ? toNumber(receipt.amount) : 0;
-    const capacity =
-      toNumber(target.amount) - toNumber(target.paidAmount) + alreadyCounted;
+    const alreadyCountedCents = sameTarget ? toCents(receipt.amount) : 0;
+    const capacityCents =
+      toCents(target.amount) - toCents(target.paidAmount) + alreadyCountedCents;
 
-    if (nextAmount > capacity + 0.001) {
+    if (nextAmountCents > capacityCents) {
       return { error: "AMOUNT_EXCEEDS_REMAINING" };
     }
 
     const paidOn = paidAt ? parseKabulDate(paidAt) : receipt.paidAt;
 
     if (current && !sameTarget) {
-      const oldPaid = Math.max(
+      const oldPaidCents = Math.max(
         0,
-        toNumber(current.paidAmount) - toNumber(receipt.amount),
+        toCents(current.paidAmount) - toCents(receipt.amount),
       );
       await tx.feeInstallment.update({
         where: { id: current.id },
         data: {
-          paidAmount: oldPaid,
-          status: installmentStatusFor(current.amount, oldPaid),
-          paidAt: oldPaid > 0 ? current.paidAt : null,
+          paidAmount: fromCents(oldPaidCents),
+          status: installmentStatusForCents(toCents(current.amount), oldPaidCents),
+          paidAt: oldPaidCents > 0 ? current.paidAt : null,
           receiptId: null,
         },
       });
     }
 
-    const targetPaid =
+    const targetPaidCents =
       (sameTarget
-        ? toNumber(target.paidAmount) - toNumber(receipt.amount)
-        : toNumber(target.paidAmount)) + nextAmount;
+        ? toCents(target.paidAmount) - toCents(receipt.amount)
+        : toCents(target.paidAmount)) + nextAmountCents;
 
     await tx.feeInstallment.update({
       where: { id: target.id },
       data: {
-        paidAmount: targetPaid,
-        status: installmentStatusFor(target.amount, targetPaid),
-        paidAt: targetPaid > 0 ? paidOn : null,
+        paidAmount: fromCents(targetPaidCents),
+        status: installmentStatusForCents(toCents(target.amount), targetPaidCents),
+        paidAt: targetPaidCents > 0 ? paidOn : null,
         receiptId: receipt.id,
       },
     });
@@ -666,7 +665,7 @@ export const updateReceipt = async (
     const updated = await tx.receipt.update({
       where: { id: receipt.id },
       data: {
-        amount: nextAmount,
+        amount: fromCents(nextAmountCents),
         paidAt: paidOn,
         notes: notes !== undefined ? notes || null : undefined,
       },
@@ -677,12 +676,17 @@ export const updateReceipt = async (
   });
 };
 
-export const getReceipts = async (userId) => {
-  const receipts = await prisma.receipt.findMany({
-    where: {},
-    include: receiptInclude,
-    orderBy: { paidAt: "desc" },
-  });
+export const getReceipts = async (_userId, pagination = null) => {
+  const [receipts, total] = await Promise.all([
+    prisma.receipt.findMany({
+      where: {},
+      include: receiptInclude,
+      orderBy: { paidAt: "desc" },
+      ...(pagination ? { take: pagination.take, skip: pagination.skip } : {}),
+    }),
+    pagination ? prisma.receipt.count() : Promise.resolve(0),
+  ]);
 
-  return receipts.map(formatReceipt);
+  const items = receipts.map(formatReceipt);
+  return pagination ? paginatedResult(items, total, pagination) : items;
 };

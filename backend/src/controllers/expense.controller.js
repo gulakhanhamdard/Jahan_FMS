@@ -6,6 +6,7 @@ import {
   deleteExpense,
 } from "../services/expense.service";
 import { isValidKabulDateRange } from "../utils/kabulDate";
+import { paginationFor } from "../utils/pagination";
 
 export const getExpensesController = async (req, res) => {
   const { from, to } = req.query;
@@ -13,7 +14,7 @@ export const getExpensesController = async (req, res) => {
     return res.status(400).json({ message: "Enter a valid date range with the start before or on the end date" });
   }
   try {
-    const expenses = await getExpenses(req.user.id, { from, to });
+    const expenses = await getExpenses(req.user.id, { from, to }, paginationFor(req.query));
     res.status(200).json(expenses);
   } catch (error) {
     console.error(error);

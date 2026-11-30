@@ -18,20 +18,30 @@ import {
   createUser,
   createManagedUser,
   loginUser,
+  logoutUser,
   getCurrentUser,
   updateCurrentUser,
   updateManagedUser,
   setUserRole,
   setUserPermissions,
   changeAccountStatus,
+  verifyLoginMfa,
+  setupMfa,
+  enableMfaController,
+  disableMfaController,
 } from "../controllers/user.controller";
 
 import { authenticateUser } from "../middleware/auth.middleware";
 import { ROLES } from "../constants/roles";
 import { PERMISSIONS } from "../constants/permissions";
+import { PostgresLoginRateLimitStore } from "../utils/loginRateLimitStore";
+
 const router = express.Router();
+const loginWindowMs = 15 * 60 * 1000;
+
 export const loginRateLimit = rateLimit({
-  windowMs: 15 * 60 * 1000,
+  windowMs: loginWindowMs,
+  store: new PostgresLoginRateLimitStore(loginWindowMs),
   limit: 10,
   skipSuccessfulRequests: true,
   standardHeaders: "draft-8",
@@ -61,6 +71,11 @@ router.post(
   createManagedUser,
 );
 router.post("/login", loginRateLimit, validateLogin, loginUser);
+router.post("/mfa/verify", loginRateLimit, verifyLoginMfa);
+router.post("/mfa/setup", authenticateUser, setupMfa);
+router.post("/mfa/enable", authenticateUser, enableMfaController);
+router.post("/mfa/disable", authenticateUser, disableMfaController);
+router.post("/logout", logoutUser);
 router.get("/me", authenticateUser, getCurrentUser);
 router.patch(
   "/me",

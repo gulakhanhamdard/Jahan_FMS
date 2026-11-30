@@ -11,13 +11,19 @@ import {
 } from "../services/student.service";
 import { businessErrorToResponse } from "../utils/errors";
 import { Prisma } from "../../generated/prisma/client";
+import { paginationFor } from "../utils/pagination";
 
 export const getStudents = async (req, res) => {
   try {
-    const students = await getAllStudents(req.user.id, req.user.role, {
-      status: req.query.status,
-      classId: req.query.classId,
-    });
+    const students = await getAllStudents(
+      req.user.id,
+      req.user.role,
+      {
+        status: req.query.status,
+        classId: req.query.classId,
+      },
+      paginationFor(req.query),
+    );
     res.status(200).json(students);
   } catch (error) {
     console.error(error);

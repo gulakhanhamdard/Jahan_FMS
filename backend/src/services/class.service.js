@@ -1,6 +1,7 @@
 import prisma from "../prisma";
 import { ROLES } from "../constants/roles";
 import { classScope, sharesInstituteData } from "../utils/scope";
+import { paginatedResult } from "../utils/pagination";
 
 const formatTeacher = (teacher) =>
   teacher
@@ -40,17 +41,23 @@ const formatMaterial = (material) => ({
   createdAt: material.createdAt,
 });
 
-export const getAllClasses = async (userId, role) => {
-  const classes = await prisma.class.findMany({
-    where: classScope(role, userId),
-    include: {
-      _count: { select: { students: true } },
-      teacher: { select: { id: true, name: true, email: true } },
-    },
-    orderBy: { name: "asc" },
-  });
+export const getAllClasses = async (userId, role, pagination = null) => {
+  const where = classScope(role, userId);
+  const [classes, total] = await Promise.all([
+    prisma.class.findMany({
+      where,
+      include: {
+        _count: { select: { students: true } },
+        teacher: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: { name: "asc" },
+      ...(pagination ? { take: pagination.take, skip: pagination.skip } : {}),
+    }),
+    pagination ? prisma.class.count({ where }) : Promise.resolve(0),
+  ]);
 
-  return classes.map(formatClass);
+  const items = classes.map(formatClass);
+  return pagination ? paginatedResult(items, total, pagination) : items;
 };
 
 export const getClassById = async (userId, role, id) => {

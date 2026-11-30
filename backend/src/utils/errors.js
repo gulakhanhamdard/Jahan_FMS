@@ -57,6 +57,10 @@ export const businessErrorToResponse = (error) => {
       status: 403,
       message: "Only an admin or finance user can delete this student.",
     },
+    STUDENT_HAS_FINANCIAL_HISTORY: {
+      status: 409,
+      message: "This student has receipts or refunds. Set the status to INACTIVE instead of deleting the record.",
+    },
     STUDENT_ACCOUNT_FORBIDDEN: {
       status: 403,
       message: "Only an admin or finance user can manage this student's login.",
@@ -95,6 +99,10 @@ export const businessErrorToResponse = (error) => {
       status: 400,
       message: "Refund cannot exceed the amount collected from this student",
     },
+    INVALID_REFUND_AMOUNT: {
+      status: 400,
+      message: "Enter a refund amount greater than zero",
+    },
     RECEIPT_INVALID_AMOUNT: {
       status: 400,
       message: "Enter an amount greater than zero",
@@ -102,6 +110,10 @@ export const businessErrorToResponse = (error) => {
     RECEIPT_NOT_LINKED: {
       status: 400,
       message: "This receipt is not linked to an installment",
+    },
+    RECEIPT_BELOW_REFUND: {
+      status: 400,
+      message: "A receipt cannot be reduced below the amount already refunded",
     },
     USER_EMAIL_EXISTS: {
       status: 409,

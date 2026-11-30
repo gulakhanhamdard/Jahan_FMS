@@ -1,5 +1,5 @@
 import prisma from "../prisma";
-import { toNumber } from "../utils/money";
+import { fromCents, sumCents, toCents } from "../utils/money";
 import { INSTALLMENT_STATUSES } from "../constants/fee";
 import { buildKabulDateRange, kabulDateKey } from "../utils/kabulDate";
 
@@ -27,11 +27,11 @@ export const getReportSummary = async (userId, { from, to } = {}) => {
     }),
   ]);
 
-  const totalIncome = receipts.reduce((sum, row) => sum + toNumber(row.amount), 0);
-  const totalRefunds = refunds.reduce((sum, row) => sum + toNumber(row.amount), 0);
-  const totalSalaries = salaryPayments.reduce((sum, row) => sum + toNumber(row.amount), 0);
-  const totalExpenses = expenses.reduce((sum, row) => sum + toNumber(row.amount), 0);
-  const totalExpense = totalRefunds + totalSalaries + totalExpenses;
+  const incomeCents = sumCents(receipts.map((row) => row.amount));
+  const refundCents = sumCents(refunds.map((row) => row.amount));
+  const salaryCents = sumCents(salaryPayments.map((row) => row.amount));
+  const expenseCents = sumCents(expenses.map((row) => row.amount));
+  const totalExpenseCents = refundCents + salaryCents + expenseCents;
 
   const byMonth = new Map();
   const addRow = (month, income, expense) => {
@@ -42,17 +42,23 @@ export const getReportSummary = async (userId, { from, to } = {}) => {
   };
 
   for (const receipt of receipts) {
-    addRow(monthKey(receipt.paidAt), toNumber(receipt.amount), 0);
+    addRow(monthKey(receipt.paidAt), toCents(receipt.amount), 0);
   }
   for (const refund of refunds) {
-    addRow(monthKey(refund.refundedOn), 0, toNumber(refund.amount));
+    addRow(monthKey(refund.refundedOn), 0, toCents(refund.amount));
   }
   for (const payment of salaryPayments) {
-    addRow(monthKey(payment.paidOn), 0, toNumber(payment.amount));
+    addRow(monthKey(payment.paidOn), 0, toCents(payment.amount));
   }
   for (const expense of expenses) {
-    addRow(monthKey(expense.paidOn), 0, toNumber(expense.amount));
+    addRow(monthKey(expense.paidOn), 0, toCents(expense.amount));
   }
+
+  const totalIncome = fromCents(incomeCents);
+  const totalRefunds = fromCents(refundCents);
+  const totalSalaries = fromCents(salaryCents);
+  const totalExpenses = fromCents(expenseCents);
+  const totalExpense = fromCents(totalExpenseCents);
 
   return {
     period: {
@@ -65,10 +71,16 @@ export const getReportSummary = async (userId, { from, to } = {}) => {
       totalSalaries,
       totalExpenses,
       totalExpense,
-      net: totalIncome - totalExpense,
+      net: fromCents(incomeCents - totalExpenseCents),
       feeCount: receipts.length,
     },
-    byMonth: [...byMonth.values()].sort((a, b) => (a.month < b.month ? -1 : 1)),
+    byMonth: [...byMonth.values()]
+      .map((entry) => ({
+        month: entry.month,
+        income: fromCents(entry.income),
+        expense: fromCents(entry.expense),
+      }))
+      .sort((a, b) => (a.month < b.month ? -1 : 1)),
   };
 };
 
@@ -128,20 +140,20 @@ export const getInstituteReport = async (userId, { from, to } = {}) => {
       }),
     ]);
 
-  let outstandingDues = 0;
+  let outstandingDuesCents = 0;
   const studentsWithDues = new Set();
   for (const installment of openInstallments) {
-    const remaining = toNumber(installment.amount) - toNumber(installment.paidAmount);
-    if (remaining > 0) {
-      outstandingDues += remaining;
+    const remainingCents = toCents(installment.amount) - toCents(installment.paidAmount);
+    if (remainingCents > 0) {
+      outstandingDuesCents += remainingCents;
       studentsWithDues.add(installment.studentFee.student.id);
     }
   }
 
-  const feeCollected = toNumber(feeAgg._sum.amount) ?? 0;
-  const refunded = toNumber(refundAgg._sum.amount) ?? 0;
-  const salariesPaid = toNumber(salaryAgg._sum.amount) ?? 0;
-  const expenses = toNumber(expenseAgg._sum.amount) ?? 0;
+  const feeCollectedCents = toCents(feeAgg._sum.amount);
+  const refundedCents = toCents(refundAgg._sum.amount);
+  const salariesPaidCents = toCents(salaryAgg._sum.amount);
+  const expensesCents = toCents(expenseAgg._sum.amount);
 
   return {
     period: {
@@ -149,18 +161,20 @@ export const getInstituteReport = async (userId, { from, to } = {}) => {
       to: to ?? null,
     },
     totals: {
-      feeCollected,
+      feeCollected: fromCents(feeCollectedCents),
       feeCount: feeCount,
-      refunded,
+      refunded: fromCents(refundedCents),
       refundCount: refundCount,
-      netCollected: feeCollected - refunded,
-      salariesPaid,
+      netCollected: fromCents(feeCollectedCents - refundedCents),
+      salariesPaid: fromCents(salariesPaidCents),
       salaryCount: salaryCount,
-      expenses,
+      expenses: fromCents(expensesCents),
       expenseCount: expenseCount,
-      outstandingDues,
+      outstandingDues: fromCents(outstandingDuesCents),
       studentsWithDues: studentsWithDues.size,
-      netResult: feeCollected - refunded - salariesPaid - expenses,
+      netResult: fromCents(
+        feeCollectedCents - refundedCents - salariesPaidCents - expensesCents,
+      ),
     },
   };
 };

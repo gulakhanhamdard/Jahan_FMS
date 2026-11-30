@@ -25,8 +25,13 @@ router.post("/devices", async (req, res) => {
   if (!isDeviceId(deviceId) || typeof label !== "string" || label.trim().length < 1 || label.length > 80) {
     return res.status(400).json({ message: "Enter a valid device identifier and label." });
   }
-  if (!await registerOfflineDevice(req.user.id, deviceId, label.trim())) {
-    return res.status(409).json({ message: "This account has reached its offline device limit." });
+  const result = await registerOfflineDevice(req.user.id, deviceId, label.trim());
+  if (result !== "OK") {
+    return res.status(409).json({
+      message: result === "IN_USE"
+        ? "This device is already linked to another account."
+        : "This account has reached its offline device limit.",
+    });
   }
   return res.status(204).send();
 });

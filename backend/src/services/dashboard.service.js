@@ -1,5 +1,5 @@
 import prisma from "../prisma";
-import { toNumber } from "../utils/money";
+import { fromCents, sumCents, toCents } from "../utils/money";
 import { INSTALLMENT_STATUSES } from "../constants/fee";
 import { ROLES } from "../constants/roles";
 import { classScope, studentScope } from "../utils/scope";
@@ -34,18 +34,21 @@ const computeOpenDues = async (scope) => {
     },
   });
 
-  let outstandingDues = 0;
+  let outstandingDuesCents = 0;
   const studentsWithDues = new Set();
   for (const installment of openInstallments) {
-    const remaining = toNumber(installment.amount) - toNumber(installment.paidAmount);
-    if (remaining > 0) {
-      outstandingDues += remaining;
+    const remainingCents = toCents(installment.amount) - toCents(installment.paidAmount);
+    if (remainingCents > 0) {
+      outstandingDuesCents += remainingCents;
       const studentId = installment.studentFee?.student?.id;
       if (studentId) studentsWithDues.add(studentId);
     }
   }
 
-  return { outstandingDues, studentsWithDues: studentsWithDues.size };
+  return {
+    outstandingDues: fromCents(outstandingDuesCents),
+    studentsWithDues: studentsWithDues.size,
+  };
 };
 
 const buildSummary = async (scope) => {
@@ -110,45 +113,48 @@ const buildSummary = async (scope) => {
     }),
   ]);
 
-  const monthlyFeeCollected = toNumber(monthFee._sum.amount) ?? 0;
-  const monthlyRefunds = toNumber(monthRefund._sum.amount) ?? 0;
-  const monthlySalaries = toNumber(monthSalary._sum.amount) ?? 0;
-  const monthlyExpenses = toNumber(monthExpense._sum.amount) ?? 0;
+  const monthlyFeeCents = toCents(monthFee._sum.amount);
+  const monthlyRefundCents = toCents(monthRefund._sum.amount);
+  const monthlySalaryCents = toCents(monthSalary._sum.amount);
+  const monthlyExpenseCents = toCents(monthExpense._sum.amount);
+  const totalFeeCents = toCents(totalFee._sum.amount);
+  const totalRefundCents = toCents(totalRefund._sum.amount);
+  const totalSalaryCents = toCents(totalSalary._sum.amount);
+  const totalExpenseCents = toCents(totalExpense._sum.amount);
 
   return {
-    monthlyFeeCollected,
-    monthlyRefunds,
-    monthlySalaries,
-    monthlyExpenses,
-    monthlyNet: monthlyFeeCollected - monthlyRefunds - monthlySalaries - monthlyExpenses,
-    feeCollected: toNumber(totalFee._sum.amount) ?? 0,
-    refunded: toNumber(totalRefund._sum.amount) ?? 0,
-    salariesPaid: toNumber(totalSalary._sum.amount) ?? 0,
-    expenses: toNumber(totalExpense._sum.amount) ?? 0,
+    monthlyFeeCollected: fromCents(monthlyFeeCents),
+    monthlyRefunds: fromCents(monthlyRefundCents),
+    monthlySalaries: fromCents(monthlySalaryCents),
+    monthlyExpenses: fromCents(monthlyExpenseCents),
+    monthlyNet: fromCents(
+      monthlyFeeCents - monthlyRefundCents - monthlySalaryCents - monthlyExpenseCents,
+    ),
+    feeCollected: fromCents(totalFeeCents),
+    refunded: fromCents(totalRefundCents),
+    salariesPaid: fromCents(totalSalaryCents),
+    expenses: fromCents(totalExpenseCents),
     outstandingDues: openDues.outstandingDues,
     studentsWithDues: openDues.studentsWithDues,
     studentCount,
     classCount,
     feeTypeCount,
     recentReceipts: recentReceipts.map((receipt) => {
-      const amount = toNumber(receipt.amount);
-      const refundedAmount = (receipt.refunds ?? []).reduce(
-        (sum, refund) => sum + toNumber(refund.amount),
-        0,
-      );
+      const amountCents = toCents(receipt.amount);
+      const refundedCents = sumCents((receipt.refunds ?? []).map((refund) => refund.amount));
 
       let refundStatus = "NONE";
-      if (refundedAmount > 0 && refundedAmount >= amount - 0.001) {
+      if (refundedCents > 0 && refundedCents >= amountCents) {
         refundStatus = "REFUNDED";
-      } else if (refundedAmount > 0) {
+      } else if (refundedCents > 0) {
         refundStatus = "PARTIAL";
       }
 
       return {
         id: receipt.id,
         number: receipt.number,
-        amount,
-        refundedAmount,
+        amount: fromCents(amountCents),
+        refundedAmount: fromCents(refundedCents),
         refundStatus,
         paidAt: receipt.paidAt,
         student: receipt.installments[0]?.studentFee.student ?? null,

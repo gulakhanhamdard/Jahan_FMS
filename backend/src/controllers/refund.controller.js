@@ -5,10 +5,14 @@ import {
   deleteRefund,
 } from "../services/refund.service";
 import { businessErrorToResponse } from "../utils/errors";
+import { paginationFor } from "../utils/pagination";
 
 export const getRefundsController = async (req, res) => {
   try {
-    const refunds = await getRefunds(req.user.id, { studentId: req.query.studentId });
+    const refunds = await getRefunds(req.user.id, {
+      studentId: req.query.studentId,
+      ...paginationFor(req.query),
+    });
     res.status(200).json(refunds);
   } catch (error) {
     console.error(error);

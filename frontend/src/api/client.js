@@ -62,18 +62,12 @@ const offlineAllowed = (current) =>
 
 export const hasOfflineAccess = () => offlineAllowed(session);
 
-export const setAuthToken = (token) => {
-  if (session?.token === token) return;
-  let owner;
-  if (token) {
-    try {
-      const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-      if (Number.isInteger(payload.id)) owner = JSON.stringify([API_BASE, payload.id]);
-    } catch {
-      // Only a recognizable account can use offline storage.
-    }
-  }
-  session = token ? { token, owner, verified: false } : null;
+// The session lives in an HttpOnly cookie. Only a plain user id is kept in
+// memory/localStorage to key the offline store; it is not a credential.
+export const setOfflineOwner = (userId) => {
+  const owner = Number.isInteger(userId) ? JSON.stringify([API_BASE, userId]) : null;
+  if (session?.owner === owner && owner) return;
+  session = owner ? { owner, verified: false } : null;
   publish({ changes: [], syncing: false, uploaded: 0 });
 };
 
@@ -83,7 +77,7 @@ export const setUnauthorizedHandler = (handler) => {
 
 export const clearOfflineSession = () => {
   const owner = session?.owner;
-  setAuthToken(null);
+  setOfflineOwner(null);
   if (owner) void clearSnapshots(owner).catch(() => {});
 };
 
@@ -91,7 +85,6 @@ export class OfflineError extends Error {}
 
 const networkRequest = async (path, { method = "GET", body, current, change, revision } = {}) => {
   const headers = { "Content-Type": "application/json" };
-  if (current) headers.Authorization = `Bearer ${current.token}`;
   if (path === "/users/me") {
     const device = safeDeviceId();
     if (device) headers["X-Offline-Device"] = device;
@@ -109,6 +102,7 @@ const networkRequest = async (path, { method = "GET", body, current, change, rev
     response = await fetch(`${API_BASE}${path}`, {
       method,
       headers,
+      credentials: "include",
       cache: "no-store",
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(method === "GET" ? 8000 : 20000),
@@ -166,7 +160,22 @@ const recordPolicy = async (current, owner, data) => {
 };
 
 const read = async (path) => {
-  const current = session;
+  let current = session;
+
+  // First load with a cookie but no locally stored owner: discover the account
+  // from the server, then initialise the offline store with its id.
+  if (path === "/users/me" && !current) {
+    const { data } = await networkRequest(path, {});
+    if (data?.user?.id) {
+      setOfflineOwner(data.user.id);
+      current = session;
+      await recordPolicy(current, current.owner, data);
+      current.verified = true;
+      void retrySync();
+    }
+    return data;
+  }
+
   const owner = current?.owner;
   const cacheable = owner && !path.startsWith("/students/admission-number-availability") && !path.startsWith("/settings/offline");
   try {

@@ -1,6 +1,7 @@
 import prisma from "../prisma";
 import { toNumber } from "../utils/money";
 import { buildKabulDateRange, parseKabulDate } from "../utils/kabulDate";
+import { paginatedResult } from "../utils/pagination";
 
 const formatExpense = (expense) => ({
   id: expense.id,
@@ -10,17 +11,22 @@ const formatExpense = (expense) => ({
   createdAt: expense.createdAt,
 });
 
-export const getExpenses = async (userId, filters = {}) => {
+export const getExpenses = async (_userId, filters = {}, pagination = null) => {
   const { from, to } = filters;
 
   const where = from || to ? { paidOn: buildKabulDateRange(from, to) } : {};
 
-  const expenses = await prisma.expense.findMany({
-    where,
-    orderBy: { paidOn: "desc" },
-  });
+  const [expenses, total] = await Promise.all([
+    prisma.expense.findMany({
+      where,
+      orderBy: { paidOn: "desc" },
+      ...(pagination ? { take: pagination.take, skip: pagination.skip } : {}),
+    }),
+    pagination ? prisma.expense.count({ where }) : Promise.resolve(0),
+  ]);
 
-  return expenses.map(formatExpense);
+  const items = expenses.map(formatExpense);
+  return pagination ? paginatedResult(items, total, pagination) : items;
 };
 
 export const getExpenseById = async (userId, id) => {

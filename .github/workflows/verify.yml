@@ -54,6 +54,7 @@ jobs:
       - name: Verify and build frontend
         run: |
           npm run lint --prefix frontend
+          npm test --prefix frontend
           npm run build --prefix frontend
       - name: Smoke-test release and database readiness
         run: |
