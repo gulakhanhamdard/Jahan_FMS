@@ -52,13 +52,14 @@ const formatStaff = (staff) => ({
 });
 
 export const getAllStaff = async (_userId, pagination = null) => {
+  const where = { deletedAt: null };
   const [staff, total] = await Promise.all([
     prisma.staff.findMany({
-      where: {},
+      where,
       orderBy: { name: "asc" },
       ...(pagination ? { take: pagination.take, skip: pagination.skip } : {}),
     }),
-    pagination ? prisma.staff.count() : Promise.resolve(0),
+    pagination ? prisma.staff.count({ where }) : Promise.resolve(0),
   ]);
 
   const items = staff.map(formatStaff);
@@ -67,7 +68,7 @@ export const getAllStaff = async (_userId, pagination = null) => {
 
 export const getStaffById = async (userId, id) => {
   const staff = await prisma.staff.findFirst({
-    where: { id: Number(id) },
+    where: { id: Number(id), deletedAt: null },
   });
 
   return staff ? formatStaff(staff) : null;
@@ -96,7 +97,7 @@ export const createStaff = async (userId, staffData) => {
 
 export const updateStaff = async (userId, id, staffData) => {
   const existing = await prisma.staff.findFirst({
-    where: { id: Number(id) },
+    where: { id: Number(id), deletedAt: null },
     select: { id: true },
   });
 
@@ -124,25 +125,64 @@ export const updateStaff = async (userId, id, staffData) => {
   return formatStaff(staff);
 };
 
-export const deleteStaff = async (userId, id) => {
+export const deleteStaff = async (_userId, id) => {
   const existing = await prisma.staff.findFirst({
-    where: { id: Number(id) },
-    select: { id: true },
+    where: { id: Number(id), deletedAt: null },
+    select: { id: true, email: true },
   });
 
   if (!existing) {
     return null;
   }
 
-  const paymentCount = await prisma.salaryPayment.count({
-    where: { staffId: Number(id) },
+  const deletedAt = new Date();
+  const email = existing.email?.trim();
+
+  return prisma.$transaction(async (tx) => {
+    // Archiving keeps salary rates, payments and payroll history intact while
+    // removing the staff member from active lists and new payroll operations.
+    await tx.staff.update({
+      where: { id: existing.id },
+      data: { deletedAt },
+    });
+
+    if (!email) {
+      return true;
+    }
+
+    const account = await tx.user.findFirst({
+      where: {
+        email: { equals: email, mode: "insensitive" },
+        role: ROLES.TEACHER,
+      },
+      select: { id: true },
+    });
+
+    if (!account) {
+      return true;
+    }
+
+    // Do not lock out a teacher account that is still used by another active
+    // staff record with the same email address.
+    const otherActiveStaff = await tx.staff.count({
+      where: {
+        id: { not: existing.id },
+        deletedAt: null,
+        email: { equals: email, mode: "insensitive" },
+      },
+    });
+
+    if (otherActiveStaff === 0) {
+      await tx.user.update({
+        where: { id: account.id },
+        data: { deactivatedAt: deletedAt, sessionVersion: { increment: 1 } },
+      });
+      await tx.offlineDevice.updateMany({
+        where: { userId: account.id },
+        data: { trusted: false },
+      });
+    }
+
+    return true;
   });
-
-  if (paymentCount > 0) {
-    return { error: "STAFF_HAS_PAYMENTS" };
-  }
-
-  await prisma.staff.delete({ where: { id: Number(id) } });
-
-  return true;
 };

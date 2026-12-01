@@ -10,7 +10,7 @@ import ConfirmDialog from "../components/ConfirmDialog";
 import DataTable from "../components/DataTable";
 import { FormField, inputClass } from "../components/FormField";
 import { useToast } from "../hooks/useToast";
-import { formatCurrency, formatDate } from "../utils/format";
+import { formatCurrency, formatDate, toDateInput } from "../utils/format";
 
 const statusClass = (status) => {
   const styles = {
@@ -130,7 +130,7 @@ const PlanFields = ({ value, onChange, students, feeTypes, idPrefix, isNew, show
 const PaymentForm = ({ installment, onSubmit, onCancel }) => {
   const remaining = Math.max(0, Math.round((installment.amount - installment.paidAmount) * 100) / 100);
   const [amount, setAmount] = useState(String(remaining));
-  const [date, setDate] = useState("");
+  const [date, setDate] = useState(() => toDateInput(new Date()));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -181,7 +181,7 @@ const PaymentForm = ({ installment, onSubmit, onCancel }) => {
         <FormField
           label="Payment date"
           htmlFor={`pay-date-${installment.id}`}
-          hint="Leave empty to use today"
+          hint="Defaults to today"
         >
           <input
             id={`pay-date-${installment.id}`}

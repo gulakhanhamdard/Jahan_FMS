@@ -22,7 +22,7 @@ export const getSalaryRates = async () => {
 
 export const createSalaryRate = async (userId, { staffId, amount, effectiveFrom }) => {
   const staff = await prisma.staff.findFirst({
-    where: { id: Number(staffId) },
+    where: { id: Number(staffId), deletedAt: null },
     select: { id: true },
   });
   if (!staff) {
@@ -104,7 +104,7 @@ export const createSalaryPayment = async (
 ) =>
   prisma.$transaction(async (tx) => {
     const staff = await tx.staff.findFirst({
-      where: { id: Number(staffId) },
+      where: { id: Number(staffId), deletedAt: null },
       select: { id: true, name: true, staffNo: true },
     });
     if (!staff) {

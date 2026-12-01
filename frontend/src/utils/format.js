@@ -36,6 +36,8 @@ export const toDateInput = (value) => {
   return `${parts.year.padStart(4, "0")}-${parts.month}-${parts.day}`;
 };
 
+export const toMonthInput = (value) => toDateInput(value).slice(0, 7);
+
 export const changedDateInput = (value, original) =>
   value && value !== toDateInput(original) ? value : undefined;
 

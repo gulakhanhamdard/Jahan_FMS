@@ -4,6 +4,7 @@ import { showMutationFeedback } from "../api/mutationFeedback";
 import PageHeader from "../components/PageHeader";
 import Alert from "../components/Alert";
 import Modal from "../components/Modal";
+import ConfirmDialog from "../components/ConfirmDialog";
 import DataTable from "../components/DataTable";
 import { FormField, inputClass } from "../components/FormField";
 import { useToast } from "../hooks/useToast";
@@ -109,6 +110,8 @@ const StaffPage = () => {
   const [draft, setDraft] = useState(emptyStaff);
   const [editingStaff, setEditingStaff] = useState(null);
   const [editStaffValue, setEditStaffValue] = useState(emptyStaff);
+  const [deletingStaff, setDeletingStaff] = useState(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
 
   const refreshStaff = async () => {
     const data = await api.get("/staff");
@@ -211,6 +214,23 @@ const StaffPage = () => {
     }
   };
 
+  const confirmDeleteStaff = async () => {
+    if (!deletingStaff) return;
+    setDeleteBusy(true);
+    try {
+      const result = await api.delete(`/staff/${deletingStaff.id}`);
+      setDeletingStaff(null);
+      if (showMutationFeedback(toast, result, "Staff archived")) {
+        await refreshStaff();
+      }
+    } catch (err) {
+      toast.error(err.message);
+      setDeletingStaff(null);
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
   const columns = [
     {
       key: "name",
@@ -286,6 +306,12 @@ const StaffPage = () => {
         emptyMessage="No staff members yet."
         rowActions={(staff) => [
           { label: "Edit", icon: "edit", onClick: () => openEditStaff(staff) },
+          {
+            label: "Delete",
+            icon: "trash",
+            tone: "danger",
+            onClick: () => setDeletingStaff(staff),
+          },
         ]}
       />
 
@@ -355,6 +381,20 @@ const StaffPage = () => {
           />
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deletingStaff)}
+        title="Delete staff member"
+        message={
+          deletingStaff
+            ? `${deletingStaff.name} (${deletingStaff.staffNo}) will be removed from active staff lists. Their salary rates, payment history, and other records will be kept.`
+            : ""
+        }
+        confirmLabel="Delete staff"
+        busy={deleteBusy}
+        onConfirm={confirmDeleteStaff}
+        onCancel={() => setDeletingStaff(null)}
+      />
     </div>
   );
 };

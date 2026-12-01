@@ -204,6 +204,7 @@ model Staff {
   designation String          @default("TEACHER")
   phone       String?
   email       String?
+  deletedAt   DateTime?
   userId      Int
   user        User            @relation(fields: [userId], references: [id], onDelete: Restrict)
   salaryRates StaffSalary[]
@@ -213,6 +214,7 @@ model Staff {
 
   @@unique([userId, staffNo])
   @@index([userId])
+  @@index([deletedAt])
 }
 
 model StaffSalary {

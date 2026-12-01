@@ -9,14 +9,15 @@ import DataTable from "../components/DataTable";
 import { FormField, inputClass } from "../components/FormField";
 import { useToast } from "../hooks/useToast";
 import { changedDateInput, formatCurrency, formatDate, toDateInput } from "../utils/format";
+import { refundableAmount, refundSuggestionForStudent } from "../utils/refund";
 
-const emptyRefund = {
+const emptyRefund = () => ({
   studentId: "",
   receiptId: "",
   amount: "",
   reason: "",
-  refundedOn: "",
-};
+  refundedOn: toDateInput(new Date()),
+});
 
 const RefundFields = ({
   value,
@@ -38,12 +39,15 @@ const RefundFields = ({
     (receipt) => String(receipt.id) === String(value.receiptId),
   );
 
-  const remainingFor = (receipt) => {
-    const alreadyRefunded =
-      String(receipt.id) === String(editingReceiptId)
-        ? Number(editingAmount) || 0
-        : 0;
-    return Math.max(0, receipt.amount - receipt.refundedAmount + alreadyRefunded);
+  const remainingFor = (receipt) =>
+    refundableAmount(receipt, { editingReceiptId, editingAmount });
+
+  const handleStudentChange = (studentId) => {
+    const suggestion = refundSuggestionForStudent(receipts, studentId, {
+      editingReceiptId,
+      editingAmount,
+    });
+    onChange({ ...value, studentId, ...suggestion });
   };
 
   return (
@@ -52,9 +56,7 @@ const RefundFields = ({
         <select
           id={`${idPrefix}-student`}
           value={value.studentId}
-          onChange={(event) =>
-            onChange({ ...value, studentId: event.target.value, receiptId: "" })
-          }
+          onChange={(event) => handleStudentChange(event.target.value)}
           className={inputClass}
         >
           <option value="">Select student</option>
@@ -72,7 +74,7 @@ const RefundFields = ({
         hint={
           selectedReceipt
             ? `Remaining on this receipt: ${formatCurrency(remainingFor(selectedReceipt))}`
-            : "Link the refund to a receipt so it is tagged as refunded"
+            : "The latest receipt with a refundable balance is selected automatically"
         }
       >
         <select
@@ -97,7 +99,7 @@ const RefundFields = ({
       <FormField
         label="Refund amount (AFN)"
         htmlFor={`${idPrefix}-amount`}
-        hint="Cannot exceed what the student has paid"
+        hint="Starts at half of the receipt's refundable balance and cannot exceed what the student has paid"
       >
         <input
           id={`${idPrefix}-amount`}
@@ -125,7 +127,7 @@ const RefundFields = ({
       <FormField
         label="Refund date"
         htmlFor={`${idPrefix}-date`}
-        hint="Leave empty to use today"
+        hint="Defaults to today"
       >
         <input
           id={`${idPrefix}-date`}
@@ -192,7 +194,7 @@ const RefundsPage = () => {
   };
 
   const openCreate = () => {
-    setDraft(emptyRefund);
+    setDraft(emptyRefund());
     setError("");
     setCreating(true);
   };
@@ -219,7 +221,7 @@ const RefundsPage = () => {
         refundedOn: draft.refundedOn || undefined,
       });
       setCreating(false);
-      setDraft(emptyRefund);
+      setDraft(emptyRefund());
       const synced = showMutationFeedback(toast, result, "Refund issued");
       if (!synced) return;
       await refresh();

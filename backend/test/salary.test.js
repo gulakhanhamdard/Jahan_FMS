@@ -226,17 +226,49 @@ test("salary payment without an effective rate requires an explicit amount", asy
   await prisma.staff.delete({ where: { id: staff.data.id } });
 });
 
-test("staff with salary payments cannot be deleted", async () => {
-  const staff = await post("/staff", { staffNo: `ST-${between(1000, 9999)}`, name: "Guarded Teacher" });
+test("staff safe delete archives the record and preserves payroll history", async () => {
+  const teacherEmail = uniqueEmail("archived-teacher");
+  const staff = await post("/staff", {
+    staffNo: `ST-${between(1000, 9999)}`,
+    name: "Archived Teacher",
+    email: teacherEmail,
+  });
 
-  await post("/salary-payments", {
+  const payment = await post("/salary-payments", {
     staffId: staff.data.id,
     periodMonth: "2026-11",
     amount: 20000,
   });
+  assert.equal(payment.status, 201);
 
   const { status } = await deleteJson(`/staff/${staff.data.id}`);
-  assert.equal(status, 400);
+  assert.equal(status, 204);
+
+  const archived = await prisma.staff.findUnique({ where: { id: staff.data.id } });
+  assert.ok(archived.deletedAt);
+
+  const loginAccount = await prisma.user.findUnique({ where: { email: teacherEmail } });
+  assert.ok(loginAccount.deactivatedAt);
+
+  const allStaff = await get("/staff");
+  assert.ok(!allStaff.data.some((person) => person.id === staff.data.id));
+
+  const payments = await get("/salary-payments");
+  assert.ok(payments.data.some((item) => item.id === payment.data.id));
+
+  const newRate = await post("/salaries/rates", {
+    staffId: staff.data.id,
+    amount: 20000,
+    effectiveFrom: "2026-11-01",
+  });
+  assert.equal(newRate.status, 404);
+
+  const newPayment = await post("/salaries/payments", {
+    staffId: staff.data.id,
+    periodMonth: "2026-12",
+    amount: 20000,
+  });
+  assert.equal(newPayment.status, 404);
 
   await prisma.salaryPayment.deleteMany({ where: { staffId: staff.data.id } });
   await prisma.staff.delete({ where: { id: staff.data.id } });

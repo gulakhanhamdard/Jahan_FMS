@@ -12,13 +12,13 @@ import {
   printFeeReceipt,
 } from "../utils/printDocument";
 
-const emptyCollect = {
+const emptyCollect = () => ({
   studentId: "",
   installmentId: "",
   amount: "",
-  paidAt: "",
+  paidAt: toDateInput(new Date()),
   notes: "",
-};
+});
 
 const REFUND_BADGE = {
   REFUNDED: "bg-red-50 text-red-700",
@@ -121,7 +121,7 @@ const ReceiptsPage = () => {
   };
 
   const openCreate = () => {
-    setCollect(emptyCollect);
+    setCollect(emptyCollect());
     setCollectPlans([]);
     setError("");
     setCreating(true);
@@ -164,7 +164,7 @@ const ReceiptsPage = () => {
         notes: collect.notes.trim() || undefined,
       }, { sourcePath: `/fees/students/${collect.studentId}/installments` });
       setCreating(false);
-      setCollect(emptyCollect);
+      setCollect(emptyCollect());
       const synced = showMutationFeedback(toast, result, "Payment collected. Print the receipt from its Actions menu.");
       if (!synced) return;
       await refresh();

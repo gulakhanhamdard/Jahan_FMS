@@ -8,14 +8,22 @@ import { FormField, inputClass } from "../components/FormField";
 import Modal from "../components/Modal";
 import PageHeader from "../components/PageHeader";
 import { useToast } from "../hooks/useToast";
-import { changedDateInput, formatCurrency, formatDate, toDateInput } from "../utils/format";
 import {
-  openPrintWindow,
-  printSalaryVoucher,
-} from "../utils/printDocument";
+  changedDateInput,
+  formatCurrency,
+  formatDate,
+  toDateInput,
+  toMonthInput,
+} from "../utils/format";
+import { printSalaryVoucher } from "../utils/printDocument";
 
 const emptyRate = () => ({ staffId: "", amount: "", effectiveFrom: toDateInput(new Date()) });
-const emptyPayment = { staffId: "", periodMonth: "", amount: "", paidOn: "" };
+const emptyPayment = () => ({
+  staffId: "",
+  periodMonth: toMonthInput(new Date()),
+  amount: "",
+  paidOn: toDateInput(new Date()),
+});
 
 const SalariesPage = () => {
   const toast = useToast();
@@ -137,7 +145,7 @@ const SalariesPage = () => {
   };
 
   const openNewPayment = () => {
-    setPaymentForm(emptyPayment);
+    setPaymentForm(emptyPayment());
     setFormError("");
     setPaymentEditor({ mode: "create" });
   };
@@ -173,8 +181,6 @@ const SalariesPage = () => {
       amount: paymentForm.amount ? Number(paymentForm.amount) : undefined,
       paidOn: changedDateInput(paymentForm.paidOn, paymentEditor.payment?.paidOn),
     };
-    const printWindow =
-      paymentEditor.mode === "create" ? openPrintWindow() : null;
     setBusy(true);
     setFormError("");
     try {
@@ -184,21 +190,8 @@ const SalariesPage = () => {
           staffId: Number(paymentForm.staffId),
         });
         if (!showMutationFeedback(toast, payment, `Salary payment recorded for ${paymentForm.periodMonth}`)) {
-          printWindow?.close();
           setPaymentEditor(null);
           return;
-        }
-        let printed = false;
-        let printFailed = false;
-        try {
-          printed = printSalaryVoucher(payment, printWindow);
-        } catch (err) {
-          printFailed = true;
-          printWindow?.close();
-          toast.error(err.message || "Could not open the salary voucher for printing.");
-        }
-        if (!printed && !printFailed) {
-          toast.error("Payment saved. Allow pop-ups and use Print voucher in the salary list.");
         }
       } else {
         const payment = await api.patch(`/salaries/payments/${paymentEditor.payment.id}`, payload);
@@ -210,7 +203,6 @@ const SalariesPage = () => {
       setPaymentEditor(null);
       await refresh();
     } catch (err) {
-      printWindow?.close();
       setFormError(err.message);
     } finally {
       setBusy(false);
@@ -504,7 +496,7 @@ const SalariesPage = () => {
               className={inputClass}
             />
           </FormField>
-          <FormField label="Payment date" htmlFor="salary-payment-date" hint="Leave empty to use today">
+          <FormField label="Payment date" htmlFor="salary-payment-date" hint="Defaults to today">
             <input
               id="salary-payment-date"
               type="date"

@@ -50,6 +50,7 @@ const UsersPage = () => {
   const [createBusy, setCreateBusy] = useState(false);
   const [statusTarget, setStatusTarget] = useState(null);
   const [statusBusy, setStatusBusy] = useState(false);
+  const [activeTab, setActiveTab] = useState("active");
 
   const syncRoles = (data) =>
     setSelectedRoles(Object.fromEntries(data.map((user) => [user.id, user.role])));
@@ -223,6 +224,7 @@ const UsersPage = () => {
       await api.patch(`/users/${statusTarget.id}/status`, { active });
       toast.success(active ? "Account reactivated" : "Account deactivated");
       setStatusTarget(null);
+      setActiveTab(active ? "active" : "deactivated");
       await refresh();
     } catch (err) {
       toast.error(err.message);
@@ -323,6 +325,10 @@ const UsersPage = () => {
     },
   ];
 
+  const activeUsers = users.filter((user) => !user.deactivatedAt);
+  const deactivatedUsers = users.filter((user) => Boolean(user.deactivatedAt));
+  const visibleUsers = activeTab === "active" ? activeUsers : deactivatedUsers;
+
   return (
     <div>
       <PageHeader
@@ -336,11 +342,62 @@ const UsersPage = () => {
         </div>
       )}
 
+      <div
+        role="tablist"
+        aria-label="User account status"
+        className="mb-4 inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "active"}
+          onClick={() => setActiveTab("active")}
+          className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
+            activeTab === "active"
+              ? "bg-teal-600 text-white"
+              : "text-slate-600 hover:bg-slate-50"
+          }`}
+        >
+          Active users
+          <span
+            className={`ml-2 rounded-full px-2 py-0.5 text-xs ${
+              activeTab === "active"
+                ? "bg-white/20 text-white"
+                : "bg-slate-100 text-slate-600"
+            }`}
+          >
+            {activeUsers.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "deactivated"}
+          onClick={() => setActiveTab("deactivated")}
+          className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
+            activeTab === "deactivated"
+              ? "bg-slate-700 text-white"
+              : "text-slate-600 hover:bg-slate-50"
+          }`}
+        >
+          Deactivated
+          <span
+            className={`ml-2 rounded-full px-2 py-0.5 text-xs ${
+              activeTab === "deactivated"
+                ? "bg-white/20 text-white"
+                : "bg-slate-100 text-slate-600"
+            }`}
+          >
+            {deactivatedUsers.length}
+          </span>
+        </button>
+      </div>
+
       <DataTable
-        title="All users"
-        count={users.length}
+        title={activeTab === "active" ? "Active users" : "Deactivated users"}
+        count={visibleUsers.length}
         loading={loading}
-        rows={users}
+        rows={visibleUsers}
         columns={columns}
         searchPlaceholder="Search users..."
         searchValue={(user) =>
@@ -361,7 +418,11 @@ const UsersPage = () => {
         ]}
         defaultSort={{ key: "createdAt", direction: "desc" }}
         addButton={{ label: "Add user", onClick: openCreate }}
-        emptyMessage="No users found."
+        emptyMessage={
+          activeTab === "active"
+            ? "No active users found."
+            : "No deactivated users. Accounts you deactivate will appear here."
+        }
         rowActions={(user) => {
           const isSelf = user.id === currentUser?.id;
           const actions = [

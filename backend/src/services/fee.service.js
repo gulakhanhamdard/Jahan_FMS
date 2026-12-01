@@ -681,7 +681,7 @@ export const getReceipts = async (_userId, pagination = null) => {
     prisma.receipt.findMany({
       where: {},
       include: receiptInclude,
-      orderBy: { paidAt: "desc" },
+      orderBy: [{ paidAt: "desc" }, { id: "desc" }],
       ...(pagination ? { take: pagination.take, skip: pagination.skip } : {}),
     }),
     pagination ? prisma.receipt.count() : Promise.resolve(0),

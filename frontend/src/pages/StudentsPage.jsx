@@ -181,9 +181,17 @@ const FeePlanFields = ({ value, onChange, feeTypes, idPrefix }) => {
           <select
             id={`${idPrefix}-fee-type`}
             value={value.feeTypeId}
-            onChange={(event) =>
-              onChange({ ...value, feeTypeId: event.target.value, feeAmount: "" })
-            }
+            onChange={(event) => {
+              const feeTypeId = event.target.value;
+              const fee = feeTypes.find(
+                (type) => String(type.id) === String(feeTypeId),
+              );
+              onChange({
+                ...value,
+                feeTypeId,
+                feeAmount: fee ? String(fee.amount) : "",
+              });
+            }}
             className={inputClass}
           >
             <option value="">No fee</option>
@@ -200,7 +208,7 @@ const FeePlanFields = ({ value, onChange, feeTypes, idPrefix }) => {
           htmlFor={`${idPrefix}-fee-amount`}
           hint={
             selectedType
-              ? `Defaults to ${formatCurrency(selectedType.amount)}`
+              ? `Filled from the selected fee type (${formatCurrency(selectedType.amount)}); you can adjust it.`
               : "Set the fee type first"
           }
         >

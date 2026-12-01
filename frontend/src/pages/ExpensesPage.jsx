@@ -10,7 +10,11 @@ import { FormField, inputClass } from "../components/FormField";
 import { useToast } from "../hooks/useToast";
 import { changedDateInput, formatCurrency, formatDate, toDateInput } from "../utils/format";
 
-const emptyExpense = { description: "", amount: "", paidOn: "" };
+const emptyExpense = () => ({
+  description: "",
+  amount: "",
+  paidOn: toDateInput(new Date()),
+});
 
 const ExpenseFields = ({ value, onChange, idPrefix }) => (
   <div className="grid gap-3 sm:grid-cols-2">
@@ -43,7 +47,7 @@ const ExpenseFields = ({ value, onChange, idPrefix }) => (
     <FormField
       label="Payment date"
       htmlFor={`${idPrefix}-paid-on`}
-      hint="Leave empty to use today"
+      hint="Defaults to today"
     >
       <input
         id={`${idPrefix}-paid-on`}
@@ -117,7 +121,7 @@ const ExpensesPage = () => {
   }, [expenses, from, to]);
 
   const openCreate = () => {
-    setDraft(emptyExpense);
+    setDraft(emptyExpense());
     setError("");
     setCreating(true);
   };
@@ -139,7 +143,7 @@ const ExpensesPage = () => {
         paidOn: draft.paidOn || undefined,
       });
       setCreating(false);
-      setDraft(emptyExpense);
+      setDraft(emptyExpense());
       const synced = showMutationFeedback(toast, result, "Expense recorded");
       if (!synced) return;
       await refresh();

@@ -132,10 +132,6 @@ export const businessErrorToResponse = (error) => {
       status: 409,
       message: "This staff has already been paid for this period",
     },
-    STAFF_HAS_PAYMENTS: {
-      status: 400,
-      message: "Cannot delete: this staff already has salary payments",
-    },
     SALARY_RATE_NOT_FOUND: {
       status: 400,
       message: "No salary rate is effective for that month. Add a salary rate or enter an amount.",
