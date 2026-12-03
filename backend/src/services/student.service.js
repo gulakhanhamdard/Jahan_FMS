@@ -308,7 +308,7 @@ export const deleteStudent = async (userId, role, id) => {
 
   // Deleting a student with receipts would leave income in the ledger with no
   // owner and would make refunds impossible to trace.
-  const [receiptCount, refundCount, paidInstallmentCount] = await Promise.all([
+  const [receiptCount, refundCount, paidInstallmentCount, attendanceCount] = await Promise.all([
     prisma.receipt.count({
       where: { installments: { some: { studentFee: { studentId: existing.id } } } },
     }),
@@ -316,10 +316,15 @@ export const deleteStudent = async (userId, role, id) => {
     prisma.feeInstallment.count({
       where: { studentFee: { studentId: existing.id }, paidAmount: { gt: 0 } },
     }),
+    prisma.attendanceEntry.count({ where: { studentId: existing.id } }),
   ]);
 
   if (receiptCount > 0 || refundCount > 0 || paidInstallmentCount > 0) {
     return { error: "STUDENT_HAS_FINANCIAL_HISTORY" };
+  }
+
+  if (attendanceCount > 0) {
+    return { error: "STUDENT_HAS_ATTENDANCE" };
   }
 
   await prisma.student.delete({ where: { id: Number(id) } });

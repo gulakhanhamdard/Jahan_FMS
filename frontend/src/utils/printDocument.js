@@ -1,4 +1,11 @@
-import { formatDateTime, formatCurrency } from "./format";
+import { formatDateTime, formatCurrency, formatDate } from "./format";
+import {
+  attendanceStatusLabel,
+  classLabel,
+  formatAttendancePercentage,
+  periodLabel,
+  summarizeAttendance,
+} from "./attendance";
 
 const PRINT_STYLES = `
   * { box-sizing: border-box; }
@@ -24,6 +31,21 @@ const PRINT_STYLES = `
     @page { margin: 16mm; }
     .sheet { max-width: none; margin: 0; padding: 0; border: 0; }
   }
+`;
+
+const TABLE_STYLES = `
+  .meta { display: flex; flex-wrap: wrap; gap: 12px 30px; margin: 20px 0 6px; padding: 14px 0; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; }
+  .meta-item { min-width: 120px; color: #4b5563; font-size: 12px; }
+  .meta-label { display: block; margin-bottom: 2px; color: #6b7280; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  .attendance-table { margin-top: 18px; }
+  .attendance-table th { padding: 8px 10px; border-bottom: 2px solid #d1d5db; color: #4b5563; font-size: 10px; letter-spacing: .06em; text-align: left; text-transform: uppercase; }
+  .attendance-table td { padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-size: 12px; text-align: left; vertical-align: top; }
+  .attendance-table td:last-child { text-align: left; }
+  .attendance-table tfoot td { border-top: 2px solid #d1d5db; border-bottom: 0; font-weight: 700; }
+  .summary-grid { display: flex; flex-wrap: wrap; gap: 10px 26px; margin-top: 18px; padding: 12px 0; border-top: 1px solid #e5e7eb; }
+  .summary-item { min-width: 92px; }
+  .summary-label { display: block; color: #6b7280; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .summary-value { color: #111827; font-size: 15px; font-weight: 700; }
 `;
 
 const appendText = (document, parent, tag, text, className) => {
@@ -96,6 +118,206 @@ export const printDocument = (data, printWindow = openPrintWindow()) => {
   printWindow.print();
   return true;
 };
+
+const printTableDocument = (data, printWindow = openPrintWindow()) => {
+  if (!printWindow) return false;
+
+  printWindow.opener = null;
+  const document = printWindow.document;
+  document.title = data.title;
+
+  const charset = document.createElement("meta");
+  charset.charset = "UTF-8";
+  const style = document.createElement("style");
+  style.textContent = `${PRINT_STYLES}\n${TABLE_STYLES}`;
+  document.head.replaceChildren(charset, style);
+  document.body.replaceChildren();
+
+  const sheet = appendText(document, document.body, "main", "", "sheet");
+  appendText(document, sheet, "div", "Jahan FMS", "brand");
+  appendText(document, sheet, "h1", data.title);
+  if (data.subtitle) appendText(document, sheet, "p", data.subtitle, "subtitle");
+
+  if (data.meta?.length) {
+    const meta = appendText(document, sheet, "div", "", "meta");
+    for (const item of data.meta) {
+      const group = appendText(document, meta, "div", "", "meta-item");
+      appendText(document, group, "span", item.label, "meta-label");
+      appendText(document, group, "span", item.value);
+    }
+  }
+
+  const table = appendText(document, sheet, "table", "", "attendance-table");
+  if (data.columns?.length) {
+    const head = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    for (const column of data.columns) appendText(document, headRow, "th", column);
+    head.append(headRow);
+    table.append(head);
+  }
+
+  const body = document.createElement("tbody");
+  for (const row of data.rows ?? []) {
+    const tableRow = document.createElement("tr");
+    for (const value of row) appendText(document, tableRow, "td", value ?? "—");
+    body.append(tableRow);
+  }
+  table.append(body);
+
+  if (data.footerRows?.length) {
+    const foot = document.createElement("tfoot");
+    for (const row of data.footerRows) {
+      const tableRow = document.createElement("tr");
+      for (const value of row) appendText(document, tableRow, "td", value ?? "");
+      foot.append(tableRow);
+    }
+    table.append(foot);
+  }
+
+  if (data.summary?.length) {
+    const summary = appendText(document, sheet, "div", "", "summary-grid");
+    for (const item of data.summary) {
+      const group = appendText(document, summary, "div", "", "summary-item");
+      appendText(document, group, "span", item.label, "summary-label");
+      appendText(document, group, "span", item.value, "summary-value");
+    }
+  }
+
+  if (data.note) appendText(document, sheet, "p", data.note, "note");
+
+  if (data.signatures?.length) {
+    const signatures = appendText(document, sheet, "div", "", "signatures");
+    data.signatures.forEach((label) =>
+      appendText(document, signatures, "div", label, "signature"),
+    );
+  }
+  if (data.footer) appendText(document, sheet, "p", data.footer, "footer");
+
+  printWindow.focus();
+  printWindow.print();
+  return true;
+};
+
+export const printAttendanceSheet = (sheet, printWindow) => {
+  const rows = sheet.students ?? [];
+  const summary = summarizeAttendance(rows);
+  return printTableDocument(
+    {
+      title: "Daily attendance sheet",
+      subtitle: classLabel(sheet.class),
+      meta: [
+        { label: "Date", value: formatDate(sheet.date) },
+        { label: "Period", value: periodLabel(sheet.period) },
+        {
+          label: "Marked by",
+          value: sheet.session?.markedBy?.name ?? "Not saved yet",
+        },
+        { label: "Students", value: String(rows.length) },
+      ],
+      columns: ["#", "Admission no.", "Student", "Status", "Note"],
+      rows: rows.map((student, index) => [
+        String(index + 1),
+        student.admissionNo ?? "—",
+        student.name,
+        attendanceStatusLabel(student.status),
+        student.note || "—",
+      ]),
+      summary: [
+        { label: "Present", value: String(summary.present) },
+        { label: "Absent", value: String(summary.absent) },
+        { label: "Late", value: String(summary.late) },
+        { label: "Excused", value: String(summary.excused) },
+        { label: "Attendance", value: formatAttendancePercentage(summary.percentage) },
+      ],
+      note: sheet.notes,
+      signatures: ["Class teacher", "Authorized by"],
+    },
+    printWindow,
+  );
+};
+
+export const printAttendanceClassReport = (report, printWindow) => {
+  const classes = report.classes ?? [];
+  const totals = classes.reduce(
+    (sum, item) => ({
+      sessions: sum.sessions + item.sessionCount,
+      present: sum.present + item.present,
+      absent: sum.absent + item.absent,
+      late: sum.late + item.late,
+      excused: sum.excused + item.excused,
+      total: sum.total + item.total,
+    }),
+    { sessions: 0, present: 0, absent: 0, late: 0, excused: 0, total: 0 },
+  );
+  const attended = totals.present + totals.late;
+  const percentage = totals.total
+    ? Math.round((attended / totals.total) * 1000) / 10
+    : 0;
+
+  return printTableDocument(
+    {
+      title: "Class attendance summary",
+      subtitle: `${formatDate(report.period.from)} – ${formatDate(report.period.to)}`,
+      columns: ["Class", "Sheets", "Present", "Absent", "Late", "Excused", "Attendance"],
+      rows: classes.map((item) => [
+        classLabel(item),
+        String(item.sessionCount),
+        String(item.present),
+        String(item.absent),
+        String(item.late),
+        String(item.excused),
+        formatAttendancePercentage(item.percentage),
+      ]),
+      footerRows: [
+        [
+          "All classes",
+          String(totals.sessions),
+          String(totals.present),
+          String(totals.absent),
+          String(totals.late),
+          String(totals.excused),
+          formatAttendancePercentage(percentage),
+        ],
+      ],
+      signatures: ["Academic coordinator", "Authorized by"],
+    },
+    printWindow,
+  );
+};
+
+export const printAttendanceStudentReport = (report, printWindow) =>
+  printTableDocument(
+    {
+      title: "Student attendance report",
+      subtitle: classLabel(report.class),
+      meta: [{ label: "Period", value: `${formatDate(report.period.from)} – ${formatDate(report.period.to)}` }],
+      columns: ["Admission no.", "Student", "Present", "Absent", "Late", "Excused", "Total", "Attendance"],
+      rows: (report.students ?? []).map((student) => [
+        student.admissionNo ?? "—",
+        student.name,
+        String(student.present),
+        String(student.absent),
+        String(student.late),
+        String(student.excused),
+        String(student.total),
+        formatAttendancePercentage(student.percentage),
+      ]),
+      footerRows: report.totals
+        ? [[
+            "",
+            "Total",
+            String(report.totals.present),
+            String(report.totals.absent),
+            String(report.totals.late),
+            String(report.totals.excused),
+            String(report.totals.total),
+            formatAttendancePercentage(report.totals.percentage),
+          ]]
+        : [],
+      signatures: ["Class teacher", "Authorized by"],
+    },
+    printWindow,
+  );
 
 export const printFeeReceipt = (receipt, printWindow) =>
   printDocument(

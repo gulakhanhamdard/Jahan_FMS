@@ -1,6 +1,7 @@
 export const PERMISSIONS = {
   CLASSES: "CLASSES",
   STUDENTS: "STUDENTS",
+  ATTENDANCE: "ATTENDANCE",
   FINANCE: "FINANCE",
   REPORTS: "REPORTS",
   STAFF: "STAFF",
@@ -16,6 +17,11 @@ export const PERMISSION_OPTIONS = [
     value: PERMISSIONS.STUDENTS,
     label: "Students",
     description: "View and manage student records.",
+  },
+  {
+    value: PERMISSIONS.ATTENDANCE,
+    label: "Attendance",
+    description: "Mark daily class attendance and view attendance reports.",
   },
   {
     value: PERMISSIONS.FINANCE,

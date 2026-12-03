@@ -6,6 +6,13 @@ import Alert from "../components/Alert";
 import { formatCurrency, formatDate, formatDateTime } from "../utils/format";
 import { useToast } from "../hooks/useToast";
 import { printFeeReceipt } from "../utils/printDocument";
+import {
+  attendanceMonthToDate,
+  attendanceStatusBadge,
+  attendanceStatusLabel,
+  classLabel,
+  formatAttendancePercentage,
+} from "../utils/attendance";
 
 const statusClass = (status) => {
   const styles = {
@@ -30,6 +37,9 @@ const StudentPortal = () => {
   const [portal, setPortal] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [attendance, setAttendance] = useState(null);
+  const [attendanceLoading, setAttendanceLoading] = useState(true);
+  const [attendanceError, setAttendanceError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -37,15 +47,36 @@ const StudentPortal = () => {
     api
       .get("/students/me")
       .then((data) => {
-        if (!cancelled) {
-          setPortal(data);
-          setLoading(false);
+        if (cancelled) return;
+        setPortal(data);
+        setLoading(false);
+
+        if (!data?.student) {
+          setAttendanceLoading(false);
+          return;
         }
+
+        const range = attendanceMonthToDate();
+        api
+          .get(`/attendance/me?from=${range.from}&to=${range.to}`)
+          .then((records) => {
+            if (!cancelled) {
+              setAttendance(records);
+              setAttendanceError("");
+            }
+          })
+          .catch((err) => {
+            if (!cancelled) setAttendanceError(err.message);
+          })
+          .finally(() => {
+            if (!cancelled) setAttendanceLoading(false);
+          });
       })
       .catch((err) => {
         if (!cancelled) {
           setError(err.message);
           setLoading(false);
+          setAttendanceLoading(false);
         }
       });
 
@@ -157,6 +188,97 @@ const StudentPortal = () => {
             </p>
           </div>
         ))}
+      </div>
+
+      <div className="mb-6 rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">My attendance</h2>
+            {attendance?.period && (
+              <p className="text-[11px] text-slate-400">
+                {formatDate(attendance.period.from)} – {formatDate(attendance.period.to)}
+              </p>
+            )}
+          </div>
+          <span className="rounded-full bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-700">
+            This month
+          </span>
+        </div>
+
+        {attendanceLoading ? (
+          <div className="flex h-28 items-center justify-center">
+            <Spinner size="sm" />
+          </div>
+        ) : attendanceError ? (
+          <p className="px-5 py-8 text-center text-sm text-slate-400">
+            {attendanceError}
+          </p>
+        ) : !attendance ? (
+          <p className="px-5 py-8 text-center text-sm text-slate-400">
+            No attendance has been recorded for you yet.
+          </p>
+        ) : (
+          <div className="space-y-4 p-5">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+              {[
+                { label: "Present", value: attendance.summary.present, tone: "text-teal-700" },
+                { label: "Absent", value: attendance.summary.absent, tone: "text-red-600" },
+                { label: "Late", value: attendance.summary.late, tone: "text-amber-700" },
+                { label: "Excused", value: attendance.summary.excused, tone: "text-slate-700" },
+                {
+                  label: "Attendance",
+                  value: formatAttendancePercentage(attendance.summary.percentage),
+                  tone: "text-teal-700",
+                },
+              ].map((item) => (
+                <div key={item.label} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    {item.label}
+                  </p>
+                  <p className={`mt-1 text-xl font-bold tabular-nums ${item.tone}`}>
+                    {item.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            {attendance.sessions.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-slate-200 px-3 py-6 text-center text-sm text-slate-400">
+                No attendance has been marked this month.
+              </p>
+            ) : (
+              <div>
+                <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+                  {attendance.sessions.slice(0, 8).map((session) => (
+                    <li
+                      key={`${session.id}-${session.date}`}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                    >
+                      <div>
+                        <p className="text-xs font-medium text-slate-700">
+                          {formatDate(session.date)} · {classLabel(session.class)}
+                        </p>
+                        {(session.note || session.sheetNotes) && (
+                          <p className="text-[11px] text-slate-400">
+                            {session.note || session.sheetNotes}
+                          </p>
+                        )}
+                      </div>
+                      <span className={attendanceStatusBadge(session.status)}>
+                        {attendanceStatusLabel(session.status)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {attendance.sessions.length > 8 && (
+                  <p className="mt-2 text-right text-[11px] text-slate-400">
+                    Showing the latest 8 of {attendance.sessions.length} records.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">

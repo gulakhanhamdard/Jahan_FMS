@@ -8,98 +8,102 @@ datasource db {
 }
 
 model User {
-  id              Int              @id @default(autoincrement())
-  name            String
-  email           String           @unique
-  password        String
-  role            String           @default("STUDENT")
-  permissions     String[]         @default([])
-  avatarUrl       String?
-  deactivatedAt   DateTime?
-  sessionVersion   Int              @default(0)
-  mfaEnabled       Boolean          @default(false)
-  mfaSecret        String?
-  mfaRecoveryHashes String[]        @default([])
-  offlineDevices   OfflineDevice[]
-  createdAt       DateTime         @default(now())
-  classes         Class[]          @relation("ClassOwner")
-  taughtClasses   Class[]          @relation("ClassTeacher")
-  students        Student[]        @relation("StudentOwner")
-  studentAccount  Student?         @relation("StudentAccount")
-  feeTypes        FeeType[]
-  studentFees     StudentFee[]
-  feeInstallments FeeInstallment[]
-  receipts        Receipt[]
-  refunds         Refund[]
-  refundAllocations RefundAllocation[]
-  staff           Staff[]
-  staffSalaries   StaffSalary[]
-  salaryPayments  SalaryPayment[]
-  scheduleEntries ClassSchedule[]  @relation("ScheduleAuthor")
-  materials       CourseMaterial[] @relation("MaterialAuthor")
-  expenses        Expense[]
+  id                 Int                 @id @default(autoincrement())
+  name               String
+  email              String              @unique
+  password           String
+  role               String              @default("STUDENT")
+  permissions        String[]            @default([])
+  avatarUrl          String?
+  deactivatedAt      DateTime?
+  sessionVersion     Int                 @default(0)
+  mfaEnabled         Boolean             @default(false)
+  mfaSecret          String?
+  mfaRecoveryHashes  String[]            @default([])
+  offlineDevices     OfflineDevice[]
+  createdAt          DateTime            @default(now())
+  classes            Class[]             @relation("ClassOwner")
+  taughtClasses      Class[]             @relation("ClassTeacher")
+  students           Student[]           @relation("StudentOwner")
+  studentAccount     Student?            @relation("StudentAccount")
+  feeTypes           FeeType[]
+  studentFees        StudentFee[]
+  feeInstallments    FeeInstallment[]
+  receipts           Receipt[]
+  refunds            Refund[]
+  refundAllocations  RefundAllocation[]
+  staff              Staff[]
+  staffSalaries      StaffSalary[]
+  salaryPayments     SalaryPayment[]
+  scheduleEntries    ClassSchedule[]     @relation("ScheduleAuthor")
+  materials          CourseMaterial[]    @relation("MaterialAuthor")
+  attendanceSessions AttendanceSession[] @relation("AttendanceMarker")
+  attendanceEntries  AttendanceEntry[]   @relation("AttendanceEntryUpdater")
+  expenses           Expense[]
 }
 
 model InstituteSettings {
-  id        Int      @id @default(1)
-  name      String   @default("My Institute")
-  tagline   String?
-  email     String?
-  phone     String?
-  address   String?
-  updatedAt DateTime @updatedAt
-  offlineMode String @default("ALL_DEVICES")
-  offlineMaxDays Int @default(7)
+  id             Int      @id @default(1)
+  name           String   @default("My Institute")
+  tagline        String?
+  email          String?
+  phone          String?
+  address        String?
+  updatedAt      DateTime @updatedAt
+  offlineMode    String   @default("ALL_DEVICES")
+  offlineMaxDays Int      @default(7)
 }
 
 model OfflineDevice {
-  userId Int
-  deviceId String @db.Uuid @unique
-  label String
-  trusted Boolean @default(false)
+  userId       Int
+  deviceId     String   @unique @db.Uuid
+  label        String
+  trusted      Boolean  @default(false)
   registeredAt DateTime @default(now())
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, deviceId])
 }
 
 model Class {
-  id        Int              @id @default(autoincrement())
-  name      String
-  section   String?
-  userId    Int
-  user      User             @relation("ClassOwner", fields: [userId], references: [id], onDelete: Restrict)
-  teacherId Int?
-  teacher   User?            @relation("ClassTeacher", fields: [teacherId], references: [id], onDelete: SetNull)
-  students  Student[]
-  schedules ClassSchedule[]
-  materials CourseMaterial[]
-  createdAt DateTime         @default(now())
-  updatedAt DateTime         @updatedAt
+  id                 Int                 @id @default(autoincrement())
+  name               String
+  section            String?
+  userId             Int
+  user               User                @relation("ClassOwner", fields: [userId], references: [id], onDelete: Restrict)
+  teacherId          Int?
+  teacher            User?               @relation("ClassTeacher", fields: [teacherId], references: [id], onDelete: SetNull)
+  students           Student[]
+  schedules          ClassSchedule[]
+  materials          CourseMaterial[]
+  attendanceSessions AttendanceSession[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 
   @@index([userId])
   @@index([teacherId])
 }
 
 model Student {
-  id           Int          @id @default(autoincrement())
-  admissionNo  String        @unique
-  name         String
-  guardianName String?
-  phone        String?
-  email        String?
-  address      String?
-  status       String       @default("ACTIVE")
-  userId       Int
-  user         User         @relation("StudentOwner", fields: [userId], references: [id], onDelete: Restrict)
-  classId      Int?
-  class        Class?       @relation(fields: [classId], references: [id], onDelete: SetNull)
-  accountId    Int?         @unique
-  account      User?        @relation("StudentAccount", fields: [accountId], references: [id], onDelete: SetNull)
-  feePlans     StudentFee[]
-  refunds      Refund[]
-  createdAt    DateTime     @default(now())
-  updatedAt    DateTime     @updatedAt
+  id                Int               @id @default(autoincrement())
+  admissionNo       String            @unique
+  name              String
+  guardianName      String?
+  phone             String?
+  email             String?
+  address           String?
+  status            String            @default("ACTIVE")
+  userId            Int
+  user              User              @relation("StudentOwner", fields: [userId], references: [id], onDelete: Restrict)
+  classId           Int?
+  class             Class?            @relation(fields: [classId], references: [id], onDelete: SetNull)
+  accountId         Int?              @unique
+  account           User?             @relation("StudentAccount", fields: [accountId], references: [id], onDelete: SetNull)
+  feePlans          StudentFee[]
+  refunds           Refund[]
+  attendanceEntries AttendanceEntry[]
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
 
   @@unique([userId, admissionNo])
   @@index([userId])
@@ -143,21 +147,21 @@ model StudentFee {
 }
 
 model FeeInstallment {
-  id           Int        @id @default(autoincrement())
+  id           Int                @id @default(autoincrement())
   studentFeeId Int
-  studentFee   StudentFee @relation(fields: [studentFeeId], references: [id], onDelete: Cascade)
-  amount       Decimal    @default(0) @db.Decimal(12, 2)
-  paidAmount   Decimal    @default(0) @db.Decimal(12, 2)
+  studentFee   StudentFee         @relation(fields: [studentFeeId], references: [id], onDelete: Cascade)
+  amount       Decimal            @default(0) @db.Decimal(12, 2)
+  paidAmount   Decimal            @default(0) @db.Decimal(12, 2)
   dueDate      DateTime?
   paidAt       DateTime?
-  status       String     @default("PENDING")
+  status       String             @default("PENDING")
   allocations  RefundAllocation[]
   receiptId    Int?
-  receipt      Receipt?   @relation(fields: [receiptId], references: [id], onDelete: SetNull)
+  receipt      Receipt?           @relation(fields: [receiptId], references: [id], onDelete: SetNull)
   userId       Int
-  user         User       @relation(fields: [userId], references: [id], onDelete: Restrict)
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  user         User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
 
   @@index([studentFeeId])
   @@index([userId])
@@ -179,18 +183,18 @@ model Receipt {
 }
 
 model Refund {
-  id         Int      @id @default(autoincrement())
-  studentId  Int
-  student    Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  receiptId  Int?
-  receipt    Receipt? @relation(fields: [receiptId], references: [id], onDelete: SetNull)
-  amount     Decimal  @default(0) @db.Decimal(12, 2)
-  reason     String?
-  refundedOn DateTime @default(now())
-  userId     Int
-  user       User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id          Int                @id @default(autoincrement())
+  studentId   Int
+  student     Student            @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  receiptId   Int?
+  receipt     Receipt?           @relation(fields: [receiptId], references: [id], onDelete: SetNull)
+  amount      Decimal            @default(0) @db.Decimal(12, 2)
+  reason      String?
+  refundedOn  DateTime           @default(now())
+  userId      Int
+  user        User               @relation(fields: [userId], references: [id], onDelete: Restrict)
   allocations RefundAllocation[]
-  createdAt  DateTime @default(now())
+  createdAt   DateTime           @default(now())
 
   @@index([studentId])
   @@index([receiptId])
@@ -292,6 +296,46 @@ model SyncMutation {
   @@unique([actorId, operationId])
   @@index([scope, revision])
   @@index([recordKeys], type: Gin)
+}
+
+// One sheet per class per day (and optional period). Entries are the student
+// rows on that sheet, so a retried offline save upserts instead of duplicating.
+model AttendanceSession {
+  id             Int               @id @default(autoincrement())
+  classId        Int
+  class          Class             @relation(fields: [classId], references: [id], onDelete: Restrict)
+  attendanceDate DateTime          @db.Date
+  period         String            @default("DAY")
+  notes          String?
+  markedById     Int
+  markedBy       User              @relation("AttendanceMarker", fields: [markedById], references: [id], onDelete: Restrict)
+  entries        AttendanceEntry[]
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@unique([classId, attendanceDate, period])
+  @@index([classId, attendanceDate])
+  @@index([attendanceDate])
+  @@index([markedById])
+}
+
+model AttendanceEntry {
+  id          Int               @id @default(autoincrement())
+  sessionId   Int
+  session     AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  studentId   Int
+  student     Student           @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  status      String            @default("PRESENT")
+  note        String?
+  updatedById Int
+  updatedBy   User              @relation("AttendanceEntryUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@unique([sessionId, studentId])
+  @@index([studentId])
+  @@index([updatedById])
+  @@index([status])
 }
 
 model CourseMaterial {

@@ -31,6 +31,13 @@ const NAV_SECTIONS = [
         permission: PERMISSIONS.STUDENTS,
       },
       {
+        to: "/attendance",
+        label: "Attendance",
+        icon: "calendar",
+        roles: ["ADMIN", "TEACHER"],
+        permission: PERMISSIONS.ATTENDANCE,
+      },
+      {
         to: "/staff",
         label: "Staff",
         icon: "userGroup",
@@ -114,6 +121,7 @@ const ROUTE_META = {
   "/reports/institute": { title: "Institute Report", icon: "office" },
   "/classes": { title: "Classes", icon: "book" },
   "/students": { title: "Students", icon: "student" },
+  "/attendance": { title: "Attendance", icon: "calendar" },
   "/fees": { title: "Fees", icon: "wallet" },
   "/fees/settings": { title: "Fee Settings", icon: "settings" },
   "/receipts": { title: "Receipts", icon: "receipt" },

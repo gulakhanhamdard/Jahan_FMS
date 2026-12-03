@@ -3,7 +3,7 @@ const entry = /^\/(students|classes|staff|refunds|expenses|fees\/(types|plans|re
 const collection = /^\/(students|classes|staff|refunds|expenses|fees\/(types|plans|payments)|salaries\/(rates|payments))$/;
 
 export const canQueueChange = (method, path) =>
-  (method === "POST" && collection.test(path)) ||
+  (method === "POST" && (collection.test(path) || path === "/attendance/sessions")) ||
   (method === "PATCH" && path === "/settings/institute") ||
   (method === "POST" ? classEntry.test(path) && !/\/\d+$/.test(path) :
     entry.test(path) || (classEntry.test(path) && /\/\d+$/.test(path)));
@@ -14,11 +14,12 @@ export const revisionPaths = (path) => {
   if (path === "/refunds") return ["/fees/receipts", "/refunds"];
   if (path === "/salaries/payments") return ["/salaries/payments", "/salaries/rates"];
   if (classEntry.test(path)) return [path.split("/").slice(0, 3).join("/")];
-  return [path, path.replace(/\/\d+$/, "")];
+  return [...new Set([path, path.replace(/\/\d+$/, "")])];
 };
 
 export const requiresRevision = (method, path) =>
-  method !== "POST" || ["/fees/payments", "/refunds", "/salaries/payments"].includes(path);
+  method !== "POST" ||
+  ["/attendance/sessions", "/fees/payments", "/refunds", "/salaries/payments"].includes(path);
 
 const dateFields = {
   "/expenses": "paidOn",

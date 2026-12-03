@@ -7,6 +7,7 @@ import userRouter from "./routes/user.router";
 import dashboardRouter from "./routes/dashboard.router";
 import reportRouter from "./routes/report.router";
 import classRouter from "./routes/class.router";
+import attendanceRouter from "./routes/attendance.router";
 import studentRouter from "./routes/student.router";
 import feeRouter from "./routes/fee.router";
 import refundRouter from "./routes/refund.router";
@@ -43,6 +44,7 @@ app.use("/users", userRouter);
 app.use("/dashboard", dashboardRouter);
 app.use("/reports", reportRouter);
 app.use("/classes", classRouter);
+app.use("/attendance", attendanceRouter);
 app.use("/students", studentRouter);
 app.use("/fees", feeRouter);
 app.use("/refunds", refundRouter);
@@ -64,7 +66,8 @@ app.get("/health/ready", async (_req, res) => {
     await prisma.$queryRaw`SELECT EXISTS (SELECT "sessionVersion" FROM "User"),
       EXISTS (SELECT "offlineMaxDays" FROM "InstituteSettings"),
       EXISTS (SELECT "trusted" FROM "OfflineDevice"),
-      EXISTS (SELECT "recordKeys" FROM "SyncMutation")`;
+      EXISTS (SELECT "recordKeys" FROM "SyncMutation"),
+      EXISTS (SELECT "attendanceDate" FROM "AttendanceSession")`;
     return res.json({ status: "ready", revision });
   } catch {
     return res.status(503).json({ status: "unavailable", revision });

@@ -41,6 +41,33 @@ export const businessErrorToResponse = (error) => {
     },
     FEETYPE_NOT_FOUND: { status: 404, message: "Fee type not found" },
     CLASS_NOT_FOUND: { status: 404, message: "Class not found" },
+    CLASS_HAS_ATTENDANCE: {
+      status: 409,
+      message: "This class has attendance history and cannot be deleted.",
+    },
+    ATTENDANCE_CLASS_NOT_FOUND: { status: 404, message: "Class not found" },
+    ATTENDANCE_INVALID_DATE: { status: 400, message: "Choose a valid attendance date" },
+    ATTENDANCE_FUTURE_DATE: {
+      status: 400,
+      message: "Attendance cannot be marked for a future date.",
+    },
+    ATTENDANCE_EMPTY_SHEET: {
+      status: 400,
+      message: "Add at least one student to the attendance sheet.",
+    },
+    ATTENDANCE_INVALID_STATUS: {
+      status: 400,
+      message: "Attendance status must be PRESENT, ABSENT, LATE or EXCUSED.",
+    },
+    ATTENDANCE_STUDENT_NOT_IN_CLASS: {
+      status: 400,
+      message: "One or more students do not belong to this class.",
+    },
+    ATTENDANCE_STUDENT_NOT_FOUND: { status: 404, message: "Student not found" },
+    STUDENT_HAS_ATTENDANCE: {
+      status: 409,
+      message: "This student has attendance history. Set the status to INACTIVE instead of deleting the record.",
+    },
     CLASS_TEACHER_REQUIRED: {
       status: 400,
       message: "Choose a teacher for this class",

@@ -101,6 +101,7 @@ export const cleanupTestUsers = async () => {
     if (!ids.length) return;
     const owned = { where: { userId: { in: ids } } };
     await tx.expense.deleteMany(owned);
+    await tx.attendanceSession.deleteMany({ where: { markedById: { in: ids } } });
     await tx.refund.deleteMany(owned);
     await tx.receipt.deleteMany(owned);
     await tx.feeInstallment.deleteMany(owned);

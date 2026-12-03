@@ -18,6 +18,7 @@ const ReportsPage = lazy(() => import("../pages/ReportsPage"));
 const UsersPage = lazy(() => import("../pages/UsersPage"));
 const ClassesPage = lazy(() => import("../pages/ClassesPage"));
 const StudentsPage = lazy(() => import("../pages/StudentsPage"));
+const AttendancePage = lazy(() => import("../pages/AttendancePage"));
 const FeeTypesPage = lazy(() => import("../pages/FeeTypesPage"));
 const FeePlansPage = lazy(() => import("../pages/FeePlansPage"));
 const ReceiptsPage = lazy(() => import("../pages/ReceiptsPage"));
@@ -127,6 +128,17 @@ const AppRoutes = () => {
                     element={
                       <RoleRoute roles={staffRoles} permission={PERMISSIONS.STUDENTS}>
                         <StudentsPage />
+                      </RoleRoute>
+                    }
+                  />
+                  <Route
+                    path="/attendance"
+                    element={
+                      <RoleRoute
+                        roles={["ADMIN", "TEACHER"]}
+                        permission={PERMISSIONS.ATTENDANCE}
+                      >
+                        <AttendancePage />
                       </RoleRoute>
                     }
                   />

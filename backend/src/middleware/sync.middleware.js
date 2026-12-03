@@ -4,6 +4,7 @@ import { resolveSyncDevice } from "../services/offline.service";
 
 const scopes = {
   classes: "classes",
+  attendance: "attendance",
   students: "student-finance",
   fees: "student-finance",
   refunds: "student-finance",

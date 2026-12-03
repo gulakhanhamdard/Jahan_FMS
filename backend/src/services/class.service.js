@@ -204,6 +204,13 @@ export const deleteClass = async (userId, role, id) => {
     return { error: "CLASS_DELETE_FORBIDDEN" };
   }
 
+  const attendanceCount = await prisma.attendanceSession.count({
+    where: { classId: existing.id },
+  });
+  if (attendanceCount > 0) {
+    return { error: "CLASS_HAS_ATTENDANCE" };
+  }
+
   await prisma.class.delete({ where: { id: Number(id) } });
 
   return true;
