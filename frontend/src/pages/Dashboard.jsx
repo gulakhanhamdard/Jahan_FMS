@@ -366,6 +366,56 @@ const Dashboard = () => {
         </ChartCard>
       </div>
 
+      {summary.batchSnapshot?.length > 0 && (
+        <div className="card mt-6 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">
+            <div>
+              <h2 className="text-sm font-semibold text-content">Batch performance</h2>
+              <p className="mt-0.5 text-xs text-muted">
+                Lifetime net collections and contribution profit by intake
+              </p>
+            </div>
+            <Link to="/reports" className="btn btn-secondary !px-3 !py-1.5 !text-xs">
+              Open batch report
+            </Link>
+          </div>
+          <div className="grid gap-3 p-5 sm:grid-cols-2 xl:grid-cols-3">
+            {summary.batchSnapshot.map((batch) => (
+              <div key={batch.id} className="rounded-xl border border-line bg-surface-2 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-content">{batch.name}</p>
+                  {batch.code ? <span className="badge badge-neutral">{batch.code}</span> : null}
+                </div>
+                <p
+                  className={`mt-2 text-xl font-bold ${
+                    batch.contributionProfit >= 0 ? "text-teal-600" : "text-red-500"
+                  }`}
+                >
+                  {formatCurrency(batch.contributionProfit)}
+                </p>
+                <p className="text-[11px] uppercase tracking-wide text-faint">
+                  Contribution profit
+                </p>
+                <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <p className="text-faint">Net collected</p>
+                    <p className="font-semibold text-content">
+                      {formatCurrency(batch.netCollected)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-faint">Direct costs</p>
+                    <p className="font-semibold text-content">
+                      {formatCurrency(batch.directCosts)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="mt-6">
         {summary.recentReceipts.length === 0 ? (
           <div className="card">

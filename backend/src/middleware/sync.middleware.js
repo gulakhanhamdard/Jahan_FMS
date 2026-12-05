@@ -3,6 +3,7 @@ import prisma, { inMutationTransaction } from "../prisma";
 import { resolveSyncDevice } from "../services/offline.service";
 
 const scopes = {
+  academic: "academic",
   classes: "classes",
   attendance: "attendance",
   students: "student-finance",

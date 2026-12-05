@@ -86,7 +86,7 @@ export const validateFeeTypeUpdate = (req, res, next) => {
 };
 
 export const validateFeePlan = (req, res, next) => {
-  const { studentId, feeTypeId, totalAmount, installmentCount } = req.body;
+  const { studentId, feeTypeId, batchId, shiftId, totalAmount, installmentCount } = req.body;
 
   if (!studentId || Number.isNaN(Number(studentId))) {
     return res.status(400).json({ message: "studentId is required" });
@@ -94,6 +94,15 @@ export const validateFeePlan = (req, res, next) => {
 
   if (!feeTypeId || Number.isNaN(Number(feeTypeId))) {
     return res.status(400).json({ message: "feeTypeId is required" });
+  }
+
+  for (const [field, value] of [
+    ["batchId", batchId],
+    ["shiftId", shiftId],
+  ]) {
+    if (value !== undefined && value !== null && value !== "" && Number.isNaN(Number(value))) {
+      return res.status(400).json({ message: `${field} must be a number` });
+    }
   }
 
   if (totalAmount !== undefined && !isPositiveNumber(totalAmount)) {

@@ -2,6 +2,7 @@ import { api, getSyncStatus, hasOfflineAccess } from "./client";
 import { PERMISSIONS } from "../auth/permissions";
 
 const groups = [
+  [PERMISSIONS.ACADEMIC, ["FINANCE", "TEACHER"], ["/academic/batches", "/academic/shifts"]],
   [PERMISSIONS.CLASSES, ["FINANCE", "TEACHER"], ["/classes"]],
   [PERMISSIONS.STUDENTS, ["FINANCE", "TEACHER"], ["/students"]],
   [PERMISSIONS.STAFF, ["FINANCE"], ["/staff"]],

@@ -21,6 +21,7 @@ export const getStudents = async (req, res) => {
       {
         status: req.query.status,
         classId: req.query.classId,
+        batchId: req.query.batchId,
       },
       paginationFor(req.query),
     );
@@ -87,6 +88,10 @@ export const createStudentController = async (req, res) => {
 export const updateStudentController = async (req, res) => {
   try {
     const student = await updateStudent(req.user.id, req.user.role, req.params.id, req.body);
+    if (student?.error) {
+      const mapped = businessErrorToResponse(student.error);
+      return res.status(mapped.status).json({ message: mapped.message });
+    }
     if (!student) {
       return res.status(404).json({ message: "Student not found" });
     }

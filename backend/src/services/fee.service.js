@@ -2,6 +2,7 @@ import prisma from "../prisma";
 import { fromCents, sumCents, toCents, toNumber } from "../utils/money";
 import { paginatedResult } from "../utils/pagination";
 import { kabulMonthStart, parseKabulDate } from "../utils/kabulDate";
+import { formatBatchRef, formatShiftRef } from "./class.service";
 import { randomUUID } from "node:crypto";
 
 const formatFeeType = (feeType) => ({
@@ -129,19 +130,32 @@ export const deleteFeeType = async (userId, id) => {
   return true;
 };
 
-export const getAllFeePlans = async (_userId, pagination = null) => {
+export const getAllFeePlans = async (_userId, filters = {}, pagination = null) => {
+  const { batchId, studentId } = filters;
+  const where = {};
+
+  if (batchId && !Number.isNaN(Number(batchId))) {
+    where.batchId = Number(batchId);
+  }
+
+  if (studentId && !Number.isNaN(Number(studentId))) {
+    where.studentId = Number(studentId);
+  }
+
   const [plans, total] = await Promise.all([
     prisma.studentFee.findMany({
-      where: {},
+      where,
       include: {
         student: { select: { id: true, admissionNo: true, name: true } },
         feeType: { select: { id: true, name: true } },
+        batch: true,
+        shift: true,
         installments: { select: { paidAmount: true, status: true } },
       },
       orderBy: { createdAt: "desc" },
       ...(pagination ? { take: pagination.take, skip: pagination.skip } : {}),
     }),
-    pagination ? prisma.studentFee.count() : Promise.resolve(0),
+    pagination ? prisma.studentFee.count({ where }) : Promise.resolve(0),
   ]);
 
   const items = plans.map((plan) => {
@@ -154,6 +168,10 @@ export const getAllFeePlans = async (_userId, pagination = null) => {
       id: plan.id,
       student: plan.student,
       feeType: plan.feeType,
+      batchId: plan.batchId ?? null,
+      batch: formatBatchRef(plan.batch),
+      shiftId: plan.shiftId ?? null,
+      shift: formatShiftRef(plan.shift),
       totalAmount: fromCents(totalCents),
       grossAmount: fromCents(totalCents + discountCents),
       discountType: plan.discountType,
@@ -175,6 +193,8 @@ const planInclude = {
   feeType: {
     select: { id: true, name: true, amount: true, period: true },
   },
+  batch: true,
+  shift: true,
   installments: { orderBy: { dueDate: "asc" } },
 };
 
@@ -188,6 +208,10 @@ const formatPlan = (plan) => {
     id: plan.id,
     student: plan.student,
     feeType: plan.feeType,
+    batchId: plan.batchId ?? null,
+    batch: formatBatchRef(plan.batch),
+    shiftId: plan.shiftId ?? null,
+    shift: formatShiftRef(plan.shift),
     totalAmount: fromCents(totalCents),
     grossAmount: fromCents(totalCents + discountCents),
     discountType: plan.discountType,
@@ -220,6 +244,8 @@ export const createFeePlan = async (
   {
     studentId,
     feeTypeId,
+    batchId,
+    shiftId,
     totalAmount,
     installmentCount,
     discountType = "NONE",
@@ -229,7 +255,11 @@ export const createFeePlan = async (
   return prisma.$transaction(async (tx) => {
     const student = await tx.student.findFirst({
       where: { id: Number(studentId) },
-      select: { id: true },
+      select: {
+        id: true,
+        batchId: true,
+        class: { select: { shiftId: true } },
+      },
     });
 
     if (!student) {
@@ -245,8 +275,33 @@ export const createFeePlan = async (
       return { error: "FEETYPE_NOT_FOUND" };
     }
 
+    // The plan snapshots the intake and shift it was sold in. Defaults come
+    // from the student and their class so money stays with the original batch
+    // even if the student later moves class.
+    let planBatchId = student.batchId ?? null;
+    if (batchId !== undefined && batchId !== null && batchId !== "") {
+      const batch = await tx.batch.findUnique({
+        where: { id: Number(batchId) },
+        select: { id: true, archivedAt: true },
+      });
+      if (!batch) return { error: "BATCH_NOT_FOUND" };
+      if (batch.archivedAt) return { error: "BATCH_ARCHIVED" };
+      planBatchId = batch.id;
+    }
+
+    let planShiftId = student.class?.shiftId ?? null;
+    if (shiftId !== undefined && shiftId !== null && shiftId !== "") {
+      const shift = await tx.shift.findUnique({
+        where: { id: Number(shiftId) },
+        select: { id: true, archivedAt: true },
+      });
+      if (!shift) return { error: "SHIFT_NOT_FOUND" };
+      if (shift.archivedAt) return { error: "SHIFT_ARCHIVED" };
+      planShiftId = shift.id;
+    }
+
     const existing = await tx.studentFee.findFirst({
-      where: { studentId: student.id, feeTypeId: feeType.id },
+      where: { studentId: student.id, feeTypeId: feeType.id, batchId: planBatchId },
       select: { id: true },
     });
 
@@ -267,6 +322,8 @@ export const createFeePlan = async (
       data: {
         studentId: student.id,
         feeTypeId: feeType.id,
+        batchId: planBatchId,
+        shiftId: planShiftId,
         totalAmount: planTotal,
         discountType,
         discountValue: discountType === "NONE" ? 0 : Number(discountValue),
@@ -298,6 +355,8 @@ export const updateFeePlan = async (
       where: { id: Number(id) },
       select: {
         id: true,
+        studentId: true,
+        batchId: true,
         feeTypeId: true,
         totalAmount: true,
         installmentCount: true,
@@ -330,6 +389,20 @@ export const updateFeePlan = async (
 
       if (!feeType) {
         return { error: "FEETYPE_NOT_FOUND" };
+      }
+
+      const duplicate = await tx.studentFee.findFirst({
+        where: {
+          studentId: plan.studentId,
+          feeTypeId: feeType.id,
+          batchId: plan.batchId,
+          id: { not: plan.id },
+        },
+        select: { id: true },
+      });
+
+      if (duplicate) {
+        return { error: "PLAN_EXISTS" };
       }
 
       nextFeeTypeId = feeType.id;

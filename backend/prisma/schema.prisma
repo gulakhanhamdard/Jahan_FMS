@@ -65,10 +65,48 @@ model OfflineDevice {
   @@id([userId, deviceId])
 }
 
+// Reference data for academic structure. Batches and shifts are institute-wide
+// so classes, students and money can be reported against the same intake and
+// time band. Rows are archived once they have history instead of deleted.
+model Batch {
+  id          Int          @id @default(autoincrement())
+  name        String       @unique
+  code        String?
+  startDate   DateTime?    @db.Date
+  endDate     DateTime?    @db.Date
+  archivedAt  DateTime?
+  classes     Class[]
+  students    Student[]
+  studentFees StudentFee[]
+  expenses    Expense[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([archivedAt])
+}
+
+model Shift {
+  id          Int          @id @default(autoincrement())
+  name        String       @unique
+  startTime   String?
+  endTime     String?
+  archivedAt  DateTime?
+  classes     Class[]
+  studentFees StudentFee[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([archivedAt])
+}
+
 model Class {
   id                 Int                 @id @default(autoincrement())
   name               String
   section            String?
+  batchId            Int?
+  batch              Batch?              @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  shiftId            Int?
+  shift              Shift?              @relation(fields: [shiftId], references: [id], onDelete: SetNull)
   userId             Int
   user               User                @relation("ClassOwner", fields: [userId], references: [id], onDelete: Restrict)
   teacherId          Int?
@@ -80,8 +118,11 @@ model Class {
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 
+  @@unique([batchId, shiftId, name, section])
   @@index([userId])
   @@index([teacherId])
+  @@index([batchId])
+  @@index([shiftId])
 }
 
 model Student {
@@ -95,6 +136,9 @@ model Student {
   status            String            @default("ACTIVE")
   userId            Int
   user              User              @relation("StudentOwner", fields: [userId], references: [id], onDelete: Restrict)
+  batchId           Int?
+  batch             Batch?            @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  admissionDate     DateTime?         @db.Date
   classId           Int?
   class             Class?            @relation(fields: [classId], references: [id], onDelete: SetNull)
   accountId         Int?              @unique
@@ -108,6 +152,7 @@ model Student {
   @@unique([userId, admissionNo])
   @@index([userId])
   @@index([classId])
+  @@index([batchId])
 }
 
 model FeeType {
@@ -130,6 +175,10 @@ model StudentFee {
   student          Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
   feeTypeId        Int
   feeType          FeeType          @relation(fields: [feeTypeId], references: [id], onDelete: Cascade)
+  batchId          Int?
+  batch            Batch?           @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  shiftId          Int?
+  shift            Shift?           @relation(fields: [shiftId], references: [id], onDelete: SetNull)
   totalAmount      Decimal          @default(0) @db.Decimal(12, 2)
   discountType     String           @default("NONE")
   discountValue    Decimal          @default(0) @db.Decimal(12, 2)
@@ -141,9 +190,11 @@ model StudentFee {
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
-  @@unique([studentId, feeTypeId])
+  @@unique([studentId, feeTypeId, batchId])
   @@index([studentId])
   @@index([userId])
+  @@index([batchId])
+  @@index([shiftId])
 }
 
 model FeeInstallment {
@@ -258,11 +309,14 @@ model Expense {
   description String
   amount      Decimal  @db.Decimal(12, 2)
   paidOn      DateTime @default(now())
+  batchId     Int?
+  batch       Batch?   @relation(fields: [batchId], references: [id], onDelete: SetNull)
   userId      Int
   user        User     @relation(fields: [userId], references: [id], onDelete: Restrict)
   createdAt   DateTime @default(now())
 
   @@index([userId])
+  @@index([batchId])
 }
 
 model ClassSchedule {

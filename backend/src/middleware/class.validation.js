@@ -2,13 +2,13 @@ const DAYS = Array.from({ length: 7 }, (_, index) => index);
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 
 export const validateClass = (req, res, next) => {
-  const { name, section, teacherId } = req.body;
+  const { name, section, teacherId, batchId, shiftId } = req.body;
 
   if (!name || typeof name !== "string" || name.trim().length === 0) {
     return res.status(400).json({ message: "Name is required" });
   }
 
-  if (section !== undefined && (typeof section !== "string" || section.trim().length === 0)) {
+  if (section !== undefined && section !== null && (typeof section !== "string" || section.trim().length === 0)) {
     return res.status(400).json({ message: "Section must be a non-empty string" });
   }
 
@@ -16,17 +16,26 @@ export const validateClass = (req, res, next) => {
     return res.status(400).json({ message: "teacherId must be a number" });
   }
 
+  for (const [field, value] of [
+    ["batchId", batchId],
+    ["shiftId", shiftId],
+  ]) {
+    if (value !== undefined && value !== null && value !== "" && !Number.isInteger(Number(value))) {
+      return res.status(400).json({ message: `${field} must be a number` });
+    }
+  }
+
   next();
 };
 
 export const validateClassUpdate = (req, res, next) => {
-  const { name, section, teacherId } = req.body;
+  const { name, section, teacherId, batchId, shiftId } = req.body;
 
   if (name !== undefined && (typeof name !== "string" || name.trim().length === 0)) {
     return res.status(400).json({ message: "Name must be a non-empty string" });
   }
 
-  if (section !== undefined && (typeof section !== "string" || section.trim().length === 0)) {
+  if (section !== undefined && section !== null && (typeof section !== "string" || section.trim().length === 0)) {
     return res.status(400).json({ message: "Section must be a non-empty string" });
   }
 
@@ -38,7 +47,29 @@ export const validateClassUpdate = (req, res, next) => {
     }
   }
 
-  if (name === undefined && section === undefined && teacherId === undefined) {
+  if (batchId !== undefined) {
+    if (batchId === null || batchId === "") {
+      req.body.clearBatch = true;
+    } else if (!Number.isInteger(Number(batchId))) {
+      return res.status(400).json({ message: "batchId must be a number" });
+    }
+  }
+
+  if (shiftId !== undefined) {
+    if (shiftId === null || shiftId === "") {
+      req.body.clearShift = true;
+    } else if (!Number.isInteger(Number(shiftId))) {
+      return res.status(400).json({ message: "shiftId must be a number" });
+    }
+  }
+
+  if (
+    name === undefined &&
+    section === undefined &&
+    teacherId === undefined &&
+    batchId === undefined &&
+    shiftId === undefined
+  ) {
     return res.status(400).json({ message: "Nothing to update" });
   }
 

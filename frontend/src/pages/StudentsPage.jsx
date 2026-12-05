@@ -37,6 +37,8 @@ const emptyStudent = {
   phone: "",
   email: "",
   classId: "",
+  batchId: "",
+  admissionDate: "",
   status: "ACTIVE",
   feeTypeId: "",
   feeAmount: "",
@@ -50,6 +52,7 @@ const StudentFields = ({
   value,
   onChange,
   classes,
+  batches = [],
   idPrefix,
   lockAdmissionNo = false,
   admissionNoError = "",
@@ -129,7 +132,18 @@ const StudentFields = ({
       <select
         id={`${idPrefix}-class`}
         value={value.classId}
-        onChange={(event) => onChange({ ...value, classId: event.target.value })}
+        onChange={(event) => {
+          const classId = event.target.value;
+          const selected = classes.find(
+            (classRecord) => String(classRecord.id) === String(classId),
+          );
+          onChange({
+            ...value,
+            classId,
+            // A student's intake must match their class intake, so adopt it.
+            batchId: selected?.batchId ? String(selected.batchId) : value.batchId,
+          });
+        }}
         className={inputClass}
       >
         <option value="">No class</option>
@@ -141,6 +155,41 @@ const StudentFields = ({
           </option>
         ))}
       </select>
+    </FormField>
+
+    <FormField
+      label="Intake batch"
+      htmlFor={`${idPrefix}-batch`}
+      hint="The intake this student was admitted in"
+    >
+      <select
+        id={`${idPrefix}-batch`}
+        value={value.batchId}
+        onChange={(event) => onChange({ ...value, batchId: event.target.value })}
+        className={inputClass}
+      >
+        <option value="">No batch</option>
+        {batches.map((batch) => (
+          <option key={batch.id} value={batch.id}>
+            {batch.name}
+            {batch.code ? ` (${batch.code})` : ""}
+          </option>
+        ))}
+      </select>
+    </FormField>
+
+    <FormField
+      label="Admission date"
+      htmlFor={`${idPrefix}-admission-date`}
+      hint="Defaults to today"
+    >
+      <input
+        id={`${idPrefix}-admission-date`}
+        type="date"
+        value={value.admissionDate}
+        onChange={(event) => onChange({ ...value, admissionDate: event.target.value })}
+        className={inputClass}
+      />
     </FormField>
 
     <FormField
@@ -432,6 +481,18 @@ const StudentDetail = ({ student, isTeacher, onChanged }) => {
           {detail.class?.teacher?.name || "Not assigned"}
         </p>
         <p className="text-slate-600">
+          <span className="font-semibold text-slate-900">Batch:</span>{" "}
+          {detail.batch?.name || "—"}
+        </p>
+        <p className="text-slate-600">
+          <span className="font-semibold text-slate-900">Shift:</span>{" "}
+          {detail.class?.shift?.name || "—"}
+        </p>
+        <p className="text-slate-600">
+          <span className="font-semibold text-slate-900">Admitted:</span>{" "}
+          {detail.admissionDate ? formatDate(detail.admissionDate) : "—"}
+        </p>
+        <p className="text-slate-600">
           <span className="font-semibold text-slate-900">Father name:</span>{" "}
           {detail.guardianName || "—"}
         </p>
@@ -507,6 +568,12 @@ const StudentDetail = ({ student, isTeacher, onChanged }) => {
                       <p className="text-sm font-semibold text-slate-900">
                         {plan.feeType.name}
                       </p>
+                      {(plan.batch || plan.shift) && (
+                        <p className="text-[11px] text-teal-700">
+                          {plan.batch ? plan.batch.name : "No batch"}
+                          {plan.shift ? ` · ${plan.shift.name}` : ""}
+                        </p>
+                      )}
                       <p className="text-xs text-slate-500">
                         Total {formatCurrency(plan.totalAmount)} · Paid{" "}
                         {formatCurrency(plan.paidAmount)} · Balance{" "}
@@ -626,6 +693,7 @@ const StudentsPage = () => {
   const isTeacher = user?.role === "TEACHER";
   const [students, setStudents] = useState([]);
   const [classes, setClasses] = useState([]);
+  const [batches, setBatches] = useState([]);
   const [feeTypes, setFeeTypes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -653,12 +721,14 @@ const StudentsPage = () => {
     Promise.all([
       api.get("/students"),
       api.get("/classes").catch(() => []),
+      api.get("/academic/batches").catch(() => []),
       api.get("/fees/types").catch(() => []),
     ])
-      .then(([studentList, classList, feeTypeList]) => {
+      .then(([studentList, classList, batchList, feeTypeList]) => {
         if (!cancelled) {
           setStudents(studentList);
           setClasses(classList ?? []);
+          setBatches(batchList ?? []);
           setFeeTypes(feeTypeList ?? []);
           setLoading(false);
         }
@@ -755,6 +825,8 @@ const StudentsPage = () => {
         phone: draft.phone.trim() || null,
         email: draft.email.trim() || null,
         classId: draft.classId ? Number(draft.classId) : null,
+        batchId: draft.batchId ? Number(draft.batchId) : null,
+        admissionDate: draft.admissionDate || null,
         status: draft.status,
       };
 
@@ -793,6 +865,10 @@ const StudentsPage = () => {
         phone: detail.phone ?? "",
         email: detail.email ?? "",
         classId: detail.classId ? String(detail.classId) : "",
+        batchId: detail.batchId ? String(detail.batchId) : "",
+        admissionDate: detail.admissionDate
+          ? String(detail.admissionDate).slice(0, 10)
+          : "",
         status: detail.status,
         feeTypeId: "",
         feeAmount: "",
@@ -812,14 +888,19 @@ const StudentsPage = () => {
 
     setSubmitting(true);
     try {
-      const result = await api.patch(`/students/${editing.id}`, {
+      const payload = {
         name: editValue.name.trim(),
         guardianName: editValue.guardianName.trim() || null,
         phone: editValue.phone.trim() || null,
         email: editValue.email.trim() || null,
         classId: editValue.classId ? Number(editValue.classId) : null,
+        batchId: editValue.batchId ? Number(editValue.batchId) : null,
         status: editValue.status,
-      });
+      };
+      if (editValue.admissionDate) {
+        payload.admissionDate = editValue.admissionDate;
+      }
+      const result = await api.patch(`/students/${editing.id}`, payload);
       setEditing(null);
       const synced = showMutationFeedback(toast, result, "Student updated");
       if (!synced) return;
@@ -885,6 +966,26 @@ const StudentsPage = () => {
       ),
     },
     {
+      key: "batch",
+      header: "Batch & shift",
+      sortable: true,
+      sortValue: (student) => student.batch?.name ?? "",
+      render: (student) => (
+        <div>
+          {student.batch ? (
+            <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[11px] font-semibold text-teal-700">
+              {student.batch.name}
+            </span>
+          ) : (
+            <span className="text-xs text-slate-400">No batch</span>
+          )}
+          <p className="mt-1 text-xs text-slate-500">
+            {student.class?.shift ? student.class.shift.name : "No shift"}
+          </p>
+        </div>
+      ),
+    },
+    {
       key: "guardianName",
       header: "Father name",
       sortable: true,
@@ -940,6 +1041,8 @@ const StudentsPage = () => {
             student.email,
             student.class?.name,
             student.class?.teacher?.name,
+            student.batch?.name,
+            student.class?.shift?.name,
           ]
             .filter(Boolean)
             .join(" ")
@@ -953,6 +1056,15 @@ const StudentsPage = () => {
               ...STATUSES.map((status) => ({ value: status, label: status })),
             ],
             value: (student) => student.status,
+          },
+          {
+            key: "batch",
+            label: "Filter by batch",
+            options: [
+              { value: "", label: "All batches" },
+              ...batches.map((batch) => ({ value: batch.name, label: batch.name })),
+            ],
+            value: (student) => student.batch?.name ?? "",
           },
         ]}
         defaultSort={{ key: "createdAt", direction: "desc" }}
@@ -1015,6 +1127,7 @@ const StudentsPage = () => {
             value={draft}
             onChange={setDraft}
             classes={classes}
+            batches={batches}
             idPrefix="student-create"
             admissionNoError={admissionNoError}
             checkingAdmissionNo={checkingAdmissionNo}
@@ -1058,6 +1171,7 @@ const StudentsPage = () => {
             value={editValue}
             onChange={setEditValue}
             classes={classes}
+            batches={batches}
             idPrefix="student-edit"
             lockAdmissionNo
           />

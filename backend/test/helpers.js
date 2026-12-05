@@ -98,23 +98,29 @@ export const cleanupTestUsers = async () => {
   await prisma.$transaction(async (tx) => {
     const users = await tx.user.findMany({ where: { email: { endsWith: "@example.com" } }, select: { id: true } });
     const ids = users.map(({ id }) => id);
-    if (!ids.length) return;
-    const owned = { where: { userId: { in: ids } } };
-    await tx.expense.deleteMany(owned);
-    await tx.attendanceSession.deleteMany({ where: { markedById: { in: ids } } });
-    await tx.refund.deleteMany(owned);
-    await tx.receipt.deleteMany(owned);
-    await tx.feeInstallment.deleteMany(owned);
-    await tx.studentFee.deleteMany(owned);
-    await tx.feeType.deleteMany(owned);
-    await tx.student.deleteMany(owned);
-    await tx.salaryPayment.deleteMany(owned);
-    await tx.staffSalary.deleteMany(owned);
-    await tx.staff.deleteMany(owned);
-    await tx.classSchedule.deleteMany(owned);
-    await tx.courseMaterial.deleteMany(owned);
-    await tx.class.deleteMany(owned);
-    await tx.syncMutation.deleteMany({ where: { actorId: { in: ids } } });
-    await tx.user.deleteMany({ where: { id: { in: ids } } });
+    if (ids.length) {
+      const owned = { where: { userId: { in: ids } } };
+      await tx.expense.deleteMany(owned);
+      await tx.attendanceSession.deleteMany({ where: { markedById: { in: ids } } });
+      await tx.refund.deleteMany(owned);
+      await tx.receipt.deleteMany(owned);
+      await tx.feeInstallment.deleteMany(owned);
+      await tx.studentFee.deleteMany(owned);
+      await tx.feeType.deleteMany(owned);
+      await tx.student.deleteMany(owned);
+      await tx.salaryPayment.deleteMany(owned);
+      await tx.staffSalary.deleteMany(owned);
+      await tx.staff.deleteMany(owned);
+      await tx.classSchedule.deleteMany(owned);
+      await tx.courseMaterial.deleteMany(owned);
+      await tx.class.deleteMany(owned);
+      await tx.syncMutation.deleteMany({ where: { actorId: { in: ids } } });
+      await tx.user.deleteMany({ where: { id: { in: ids } } });
+    }
+    // Academic reference rows have no owner. Tests name the ones they create
+    // with a TEST- prefix so seeded intakes and shifts are never touched.
+    await tx.batch.deleteMany({ where: { name: { startsWith: "TEST-" } } });
+    await tx.shift.deleteMany({ where: { name: { startsWith: "TEST-" } } });
   });
 };
+

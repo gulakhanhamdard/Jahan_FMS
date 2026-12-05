@@ -12,15 +12,83 @@ const formatTeacher = (teacher) =>
       }
     : null;
 
+export const formatBatchRef = (batch) =>
+  batch
+    ? {
+        id: batch.id,
+        name: batch.name,
+        code: batch.code ?? null,
+        startDate: batch.startDate ?? null,
+        endDate: batch.endDate ?? null,
+        archived: Boolean(batch.archivedAt),
+      }
+    : null;
+
+export const formatShiftRef = (shift) =>
+  shift
+    ? {
+        id: shift.id,
+        name: shift.name,
+        startTime: shift.startTime ?? null,
+        endTime: shift.endTime ?? null,
+        archived: Boolean(shift.archivedAt),
+      }
+    : null;
+
+const classInclude = {
+  _count: { select: { students: true } },
+  teacher: { select: { id: true, name: true, email: true } },
+  batch: true,
+  shift: true,
+};
+
 const formatClass = (classRecord) => ({
   id: classRecord.id,
   name: classRecord.name,
   section: classRecord.section,
+  batchId: classRecord.batchId ?? null,
+  batch: formatBatchRef(classRecord.batch),
+  shiftId: classRecord.shiftId ?? null,
+  shift: formatShiftRef(classRecord.shift),
   teacher: formatTeacher(classRecord.teacher),
   studentCount: classRecord._count?.students ?? 0,
   createdAt: classRecord.createdAt,
   updatedAt: classRecord.updatedAt,
 });
+
+const resolveBatchId = async (value) => {
+  if (value === undefined || value === null || value === "") return { value: null };
+  const batch = await prisma.batch.findFirst({
+    where: { id: Number(value) },
+    select: { id: true, archivedAt: true },
+  });
+  if (!batch) return { error: "BATCH_NOT_FOUND" };
+  if (batch.archivedAt) return { error: "BATCH_ARCHIVED" };
+  return { value: batch.id };
+};
+
+const resolveShiftId = async (value) => {
+  if (value === undefined || value === null || value === "") return { value: null };
+  const shift = await prisma.shift.findFirst({
+    where: { id: Number(value) },
+    select: { id: true, archivedAt: true },
+  });
+  if (!shift) return { error: "SHIFT_NOT_FOUND" };
+  if (shift.archivedAt) return { error: "SHIFT_ARCHIVED" };
+  return { value: shift.id };
+};
+
+const findDuplicateClass = async ({ id, name, section, batchId, shiftId }) =>
+  prisma.class.findFirst({
+    where: {
+      name,
+      section: section ?? null,
+      batchId: batchId ?? null,
+      shiftId: shiftId ?? null,
+      ...(id ? { id: { not: id } } : {}),
+    },
+    select: { id: true },
+  });
 
 const formatSchedule = (schedule) => ({
   id: schedule.id,
@@ -46,11 +114,8 @@ export const getAllClasses = async (userId, role, pagination = null) => {
   const [classes, total] = await Promise.all([
     prisma.class.findMany({
       where,
-      include: {
-        _count: { select: { students: true } },
-        teacher: { select: { id: true, name: true, email: true } },
-      },
-      orderBy: { name: "asc" },
+      include: classInclude,
+      orderBy: [{ batch: { name: "asc" } }, { name: "asc" }],
       ...(pagination ? { take: pagination.take, skip: pagination.skip } : {}),
     }),
     pagination ? prisma.class.count({ where }) : Promise.resolve(0),
@@ -64,8 +129,7 @@ export const getClassById = async (userId, role, id) => {
   const classRecord = await prisma.class.findFirst({
     where: { ...classScope(role, userId), id: Number(id) },
     include: {
-      _count: { select: { students: true } },
-      teacher: { select: { id: true, name: true, email: true } },
+      ...classInclude,
       students: {
         select: { id: true, admissionNo: true, name: true, status: true },
         orderBy: { name: "asc" },
@@ -127,17 +191,36 @@ export const createClass = async (userId, role, classData) => {
     return { error: "CLASS_TEACHER_REQUIRED" };
   }
 
+  const batchResult = await resolveBatchId(classData.batchId);
+  if (batchResult.error) {
+    return { error: batchResult.error };
+  }
+
+  const shiftResult = await resolveShiftId(classData.shiftId);
+  if (shiftResult.error) {
+    return { error: shiftResult.error };
+  }
+
+  const duplicate = await findDuplicateClass({
+    name: String(classData.name).trim(),
+    section: classData.section ?? null,
+    batchId: batchResult.value,
+    shiftId: shiftResult.value,
+  });
+  if (duplicate) {
+    return { error: "CLASS_EXISTS" };
+  }
+
   const classRecord = await prisma.class.create({
     data: {
-      name: classData.name,
+      name: String(classData.name).trim(),
       section: classData.section ?? null,
+      batchId: batchResult.value,
+      shiftId: shiftResult.value,
       teacherId,
       userId,
     },
-    include: {
-      _count: { select: { students: true } },
-      teacher: { select: { id: true, name: true, email: true } },
-    },
+    include: classInclude,
   });
 
   return formatClass(classRecord);
@@ -146,7 +229,14 @@ export const createClass = async (userId, role, classData) => {
 export const updateClass = async (userId, role, id, classData) => {
   const existing = await prisma.class.findFirst({
     where: { ...classScope(role, userId), id: Number(id) },
-    select: { id: true },
+    select: {
+      id: true,
+      name: true,
+      section: true,
+      batchId: true,
+      shiftId: true,
+      _count: { select: { students: true } },
+    },
   });
 
   if (!existing) {
@@ -174,17 +264,80 @@ export const updateClass = async (userId, role, id, classData) => {
     }
   }
 
+  const batchProvided =
+    classData.clearBatch || classData.batchId !== undefined;
+  const shiftProvided =
+    classData.clearShift || classData.shiftId !== undefined;
+
+  let batchId = existing.batchId;
+  if (classData.clearBatch) {
+    batchId = null;
+  } else if (classData.batchId !== undefined) {
+    if (classData.batchId === null || classData.batchId === "") {
+      batchId = null;
+    } else {
+      const resolved = await resolveBatchId(classData.batchId);
+      if (resolved.error) {
+        return { error: resolved.error };
+      }
+      batchId = resolved.value;
+    }
+  }
+
+  let shiftId = existing.shiftId;
+  if (classData.clearShift) {
+    shiftId = null;
+  } else if (classData.shiftId !== undefined) {
+    if (classData.shiftId === null || classData.shiftId === "") {
+      shiftId = null;
+    } else {
+      const resolved = await resolveShiftId(classData.shiftId);
+      if (resolved.error) {
+        return { error: resolved.error };
+      }
+      shiftId = resolved.value;
+    }
+  }
+
+  const structureChanged =
+    (batchProvided && batchId !== existing.batchId) ||
+    (shiftProvided && shiftId !== existing.shiftId);
+
+  if (structureChanged) {
+    const attendanceCount = await prisma.attendanceSession.count({
+      where: { classId: existing.id },
+    });
+    if (existing._count.students > 0 || attendanceCount > 0) {
+      return { error: "CLASS_STRUCTURE_LOCKED" };
+    }
+  }
+
+  const nextName =
+    classData.name !== undefined ? String(classData.name).trim() : existing.name;
+  const nextSection =
+    classData.section !== undefined ? classData.section : existing.section;
+
+  const duplicate = await findDuplicateClass({
+    id: existing.id,
+    name: nextName,
+    section: nextSection ?? null,
+    batchId,
+    shiftId,
+  });
+  if (duplicate) {
+    return { error: "CLASS_EXISTS" };
+  }
+
   const classRecord = await prisma.class.update({
     where: { id: Number(id) },
     data: {
-      name: classData.name ?? undefined,
+      name: classData.name !== undefined ? nextName : undefined,
       section: classData.section ?? undefined,
       teacherId,
+      batchId: batchProvided ? batchId : undefined,
+      shiftId: shiftProvided ? shiftId : undefined,
     },
-    include: {
-      _count: { select: { students: true } },
-      teacher: { select: { id: true, name: true, email: true } },
-    },
+    include: classInclude,
   });
 
   return formatClass(classRecord);

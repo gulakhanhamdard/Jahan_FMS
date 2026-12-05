@@ -6,6 +6,7 @@ import { auditSensitiveChange } from "./middleware/audit.middleware";
 import userRouter from "./routes/user.router";
 import dashboardRouter from "./routes/dashboard.router";
 import reportRouter from "./routes/report.router";
+import academicRouter from "./routes/academic.router";
 import classRouter from "./routes/class.router";
 import attendanceRouter from "./routes/attendance.router";
 import studentRouter from "./routes/student.router";
@@ -43,6 +44,7 @@ app.use(auditSensitiveChange);
 app.use("/users", userRouter);
 app.use("/dashboard", dashboardRouter);
 app.use("/reports", reportRouter);
+app.use("/academic", academicRouter);
 app.use("/classes", classRouter);
 app.use("/attendance", attendanceRouter);
 app.use("/students", studentRouter);
@@ -67,7 +69,9 @@ app.get("/health/ready", async (_req, res) => {
       EXISTS (SELECT "offlineMaxDays" FROM "InstituteSettings"),
       EXISTS (SELECT "trusted" FROM "OfflineDevice"),
       EXISTS (SELECT "recordKeys" FROM "SyncMutation"),
-      EXISTS (SELECT "attendanceDate" FROM "AttendanceSession")`;
+      EXISTS (SELECT "attendanceDate" FROM "AttendanceSession"),
+      EXISTS (SELECT "batchId" FROM "Class"),
+      EXISTS (SELECT "name" FROM "Batch")`;
     return res.json({ status: "ready", revision });
   } catch {
     return res.status(503).json({ status: "unavailable", revision });

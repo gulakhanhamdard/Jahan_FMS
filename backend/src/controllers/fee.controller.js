@@ -91,7 +91,11 @@ export const deleteFeeTypeController = async (req, res) => {
 
 export const getFeePlans = async (req, res) => {
   try {
-    const plans = await getAllFeePlans(req.user.id, paginationFor(req.query));
+    const plans = await getAllFeePlans(
+      req.user.id,
+      { batchId: req.query.batchId, studentId: req.query.studentId },
+      paginationFor(req.query),
+    );
     res.status(200).json(plans);
   } catch (error) {
     console.error(error);

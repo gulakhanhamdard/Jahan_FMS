@@ -2,6 +2,13 @@ import { STUDENT_STATUSES } from "../constants/student";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 12;
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+const isValidDateOnly = (value) => {
+  if (typeof value !== "string" || !DATE_PATTERN.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
 
 export const validateStudentAccount = (req, res, next) => {
   const { name, email, password } = req.body;
@@ -24,8 +31,10 @@ export const validateStudentAccount = (req, res, next) => {
 };
 
 export const validateStudent = (req, res, next) => {
-  const { admissionNo, name, status, classId, feeTypeId, feeAmount, installmentCount } =
-    req.body;
+  const {
+    admissionNo, name, status, classId, batchId, admissionDate,
+    feeTypeId, feeAmount, installmentCount,
+  } = req.body;
 
   if (!admissionNo || typeof admissionNo !== "string" || admissionNo.trim().length === 0) {
     return res.status(400).json({ message: "Admission number is required" });
@@ -43,6 +52,14 @@ export const validateStudent = (req, res, next) => {
 
   if (classId !== undefined && classId !== null && Number.isNaN(Number(classId))) {
     return res.status(400).json({ message: "classId must be a number" });
+  }
+
+  if (batchId !== undefined && batchId !== null && batchId !== "" && Number.isNaN(Number(batchId))) {
+    return res.status(400).json({ message: "batchId must be a number" });
+  }
+
+  if (admissionDate !== undefined && admissionDate !== null && admissionDate !== "" && !isValidDateOnly(admissionDate)) {
+    return res.status(400).json({ message: "admissionDate must be a valid date" });
   }
 
   if (
@@ -76,7 +93,10 @@ export const validateStudent = (req, res, next) => {
 };
 
 export const validateStudentUpdate = (req, res, next) => {
-  const fields = ["admissionNo", "name", "guardianName", "phone", "email", "address", "status", "classId"];
+  const fields = [
+    "admissionNo", "name", "guardianName", "phone", "email", "address",
+    "status", "classId", "batchId", "admissionDate",
+  ];
   const keys = Object.keys(req.body);
 
   if (keys.length === 0) {
@@ -87,7 +107,12 @@ export const validateStudentUpdate = (req, res, next) => {
     if (!fields.includes(key)) {
       return res.status(400).json({ message: `Field "${key}" is not updatable` });
     }
-    if (key !== "classId" && (req.body[key] === null || req.body[key] === "")) {
+    if (
+      key !== "classId" &&
+      key !== "batchId" &&
+      key !== "admissionDate" &&
+      (req.body[key] === null || req.body[key] === "")
+    ) {
       req.body[key] = undefined;
     }
   }
@@ -112,6 +137,23 @@ export const validateStudentUpdate = (req, res, next) => {
     } else if (Number.isNaN(Number(req.body.classId))) {
       return res.status(400).json({ message: "classId must be a number" });
     }
+  }
+
+  if ("batchId" in req.body) {
+    if (req.body.batchId === null || req.body.batchId === "") {
+      req.body.clearBatch = true;
+    } else if (Number.isNaN(Number(req.body.batchId))) {
+      return res.status(400).json({ message: "batchId must be a number" });
+    }
+  }
+
+  if (
+    req.body.admissionDate !== undefined &&
+    req.body.admissionDate !== null &&
+    req.body.admissionDate !== "" &&
+    !isValidDateOnly(req.body.admissionDate)
+  ) {
+    return res.status(400).json({ message: "admissionDate must be a valid date" });
   }
 
   next();

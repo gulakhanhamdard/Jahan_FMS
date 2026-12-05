@@ -146,6 +146,16 @@ const StudentPortal = () => {
               <span className="font-semibold text-slate-900">Admission:</span>{" "}
               {student.admissionNo}
             </p>
+            {student.admissionDate && (
+              <p className="text-sm text-slate-600">
+                <span className="font-semibold text-slate-900">Admitted:</span>{" "}
+                {formatDate(student.admissionDate)}
+              </p>
+            )}
+            <p className="text-sm text-slate-600">
+              <span className="font-semibold text-slate-900">Batch:</span>{" "}
+              {student.batch?.name || "—"}
+            </p>
             <p className="text-sm text-slate-600">
               <span className="font-semibold text-slate-900">Status:</span>{" "}
               {student.status}
@@ -156,6 +166,10 @@ const StudentPortal = () => {
                   <span className="font-semibold text-slate-900">Class:</span>{" "}
                   {classInfo.name}
                   {classInfo.section ? ` - Section ${classInfo.section}` : ""}
+                </p>
+                <p className="text-sm text-slate-600">
+                  <span className="font-semibold text-slate-900">Shift:</span>{" "}
+                  {classInfo.shift?.name || "—"}
                 </p>
                 {classInfo.teacher && (
                   <p className="text-sm text-slate-600">
@@ -369,6 +383,12 @@ const StudentPortal = () => {
                       <p className="text-sm font-semibold text-slate-900">
                         {plan.feeType.name}
                       </p>
+                      {(plan.batch || plan.shift) && (
+                        <p className="text-[11px] text-teal-700">
+                          {plan.batch ? plan.batch.name : "No batch"}
+                          {plan.shift ? ` · ${plan.shift.name}` : ""}
+                        </p>
+                      )}
                       <p className="text-xs text-slate-500">
                         Total {formatCurrency(plan.grossAmount)} · Discount{" "}
                         {formatCurrency(plan.discountAmount)} · Due{" "}

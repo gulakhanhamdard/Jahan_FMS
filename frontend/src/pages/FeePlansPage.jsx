@@ -21,7 +21,7 @@ const statusClass = (status) => {
   return styles[status] ?? "bg-slate-100 text-slate-600";
 };
 
-const PlanFields = ({ value, onChange, students, feeTypes, idPrefix, isNew, showOptions }) => (
+const PlanFields = ({ value, onChange, students, feeTypes, batches = [], shifts = [], idPrefix, isNew, showOptions }) => (
   <div className="grid gap-3 sm:grid-cols-2">
     {isNew && (
       <FormField label="Student" htmlFor={`${idPrefix}-student`} className="sm:col-span-2">
@@ -39,6 +39,51 @@ const PlanFields = ({ value, onChange, students, feeTypes, idPrefix, isNew, show
           ))}
         </select>
       </FormField>
+    )}
+
+    {isNew && (
+      <>
+        <FormField
+          label="Batch"
+          htmlFor={`${idPrefix}-batch`}
+          hint="Defaults to the student's batch"
+        >
+          <select
+            id={`${idPrefix}-batch`}
+            value={value.batchId}
+            onChange={(event) => onChange({ ...value, batchId: event.target.value })}
+            className={inputClass}
+          >
+            <option value="">Use student's batch</option>
+            {batches.map((batch) => (
+              <option key={batch.id} value={batch.id}>
+                {batch.name}
+                {batch.code ? ` (${batch.code})` : ""}
+              </option>
+            ))}
+          </select>
+        </FormField>
+
+        <FormField
+          label="Shift"
+          htmlFor={`${idPrefix}-shift`}
+          hint="Defaults to the student's class shift"
+        >
+          <select
+            id={`${idPrefix}-shift`}
+            value={value.shiftId}
+            onChange={(event) => onChange({ ...value, shiftId: event.target.value })}
+            className={inputClass}
+          >
+            <option value="">Use class shift</option>
+            {shifts.map((shift) => (
+              <option key={shift.id} value={shift.id}>
+                {shift.name}
+              </option>
+            ))}
+          </select>
+        </FormField>
+      </>
     )}
 
     <FormField label="Fee" htmlFor={`${idPrefix}-fee-type`}>
@@ -302,6 +347,16 @@ const PlanDetailPanel = ({ plan, onChanged, closePayment }) => {
 
   return (
     <div className="space-y-3">
+      {(detail.batch || detail.shift) && (
+        <div className="flex flex-wrap gap-2 text-xs">
+          <span className="rounded bg-teal-50 px-2 py-1 font-semibold text-teal-700">
+            {detail.batch ? detail.batch.name : "No batch"}
+          </span>
+          <span className="rounded bg-sky-50 px-2 py-1 font-semibold text-sky-700">
+            {detail.shift ? detail.shift.name : "No shift"}
+          </span>
+        </div>
+      )}
       <div className="grid gap-2 sm:grid-cols-4">
         <div className="rounded-lg bg-white p-3 ring-1 ring-slate-200">
           <p className="text-xs text-slate-400">Total</p>
@@ -378,6 +433,8 @@ const PlanDetailPanel = ({ plan, onChanged, closePayment }) => {
 const emptyPlan = {
   studentId: "",
   feeTypeId: "",
+  batchId: "",
+  shiftId: "",
   totalAmount: "",
   installmentCount: "1",
   discountType: "NONE",
@@ -389,6 +446,8 @@ const FeePlansPage = () => {
   const [plans, setPlans] = useState([]);
   const [students, setStudents] = useState([]);
   const [feeTypes, setFeeTypes] = useState([]);
+  const [batches, setBatches] = useState([]);
+  const [shifts, setShifts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -403,12 +462,20 @@ const FeePlansPage = () => {
   useEffect(() => {
     let cancelled = false;
 
-    Promise.all([api.get("/fees/plans"), api.get("/students").catch(() => []), api.get("/fees/types")])
-      .then(([planList, studentList, feeTypeList]) => {
+    Promise.all([
+      api.get("/fees/plans"),
+      api.get("/students").catch(() => []),
+      api.get("/fees/types"),
+      api.get("/academic/batches").catch(() => []),
+      api.get("/academic/shifts").catch(() => []),
+    ])
+      .then(([planList, studentList, feeTypeList, batchList, shiftList]) => {
         if (!cancelled) {
           setPlans(planList);
           setStudents(studentList);
           setFeeTypes(feeTypeList);
+          setBatches(batchList ?? []);
+          setShifts(shiftList ?? []);
           setLoading(false);
         }
       })
@@ -474,6 +541,8 @@ const FeePlansPage = () => {
       const result = await api.post("/fees/plans", {
         studentId: Number(draft.studentId),
         feeTypeId: Number(draft.feeTypeId),
+        batchId: draft.batchId ? Number(draft.batchId) : null,
+        shiftId: draft.shiftId ? Number(draft.shiftId) : null,
         totalAmount: Number(draft.totalAmount),
         installmentCount: Math.max(1, Number(draft.installmentCount) || 1),
         discountType: draft.discountType,
@@ -564,6 +633,25 @@ const FeePlansPage = () => {
           <p className="text-xs text-slate-500">{plan.student?.admissionNo}</p>
         </div>
       ),
+    },
+    {
+      key: "batch",
+      header: "Batch",
+      sortable: true,
+      sortValue: (plan) => plan.batch?.name ?? "",
+      render: (plan) =>
+        plan.batch ? (
+          <div>
+            <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[11px] font-semibold text-teal-700">
+              {plan.batch.name}
+            </span>
+            {plan.shift ? (
+              <p className="mt-1 text-[11px] text-slate-500">{plan.shift.name}</p>
+            ) : null}
+          </div>
+        ) : (
+          <span className="text-xs text-slate-400">No batch</span>
+        ),
     },
     {
       key: "feeType",
@@ -666,7 +754,13 @@ const FeePlansPage = () => {
         columns={columns}
         searchPlaceholder="Search by student or fee..."
         searchValue={(plan) =>
-          [plan.student?.name, plan.student?.admissionNo, plan.feeType?.name]
+          [
+            plan.student?.name,
+            plan.student?.admissionNo,
+            plan.feeType?.name,
+            plan.batch?.name,
+            plan.shift?.name,
+          ]
             .filter(Boolean)
             .join(" ")
         }
@@ -681,6 +775,15 @@ const FeePlansPage = () => {
               { value: "PENDING", label: "Pending" },
             ],
             value: (plan) => plan.status,
+          },
+          {
+            key: "batch",
+            label: "Filter by batch",
+            options: [
+              { value: "", label: "All batches" },
+              ...batches.map((batch) => ({ value: batch.name, label: batch.name })),
+            ],
+            value: (plan) => plan.batch?.name ?? "",
           },
         ]}
         defaultSort={{ key: "createdAt", direction: "desc" }}
@@ -750,6 +853,8 @@ const FeePlansPage = () => {
             onChange={setDraft}
             students={students}
             feeTypes={feeTypes}
+            batches={batches}
+            shifts={shifts}
             idPrefix="plan-create"
             isNew
           />

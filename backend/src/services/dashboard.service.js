@@ -51,6 +51,64 @@ const computeOpenDues = async (scope) => {
   };
 };
 
+// Compact batch comparison for the dashboard. Lifetime net collections come
+// straight from paid instalments (refunds already reduce paidAmount), and only
+// batch-tagged expenses count as direct costs.
+const computeBatchSnapshot = async () => {
+  const [batches, paidInstallments, expenseTotals] = await Promise.all([
+    prisma.batch.findMany({
+      where: { archivedAt: null },
+      select: { id: true, name: true, code: true },
+      orderBy: { name: "asc" },
+    }),
+    prisma.feeInstallment.findMany({
+      where: { studentFee: { batchId: { not: null } } },
+      select: {
+        paidAmount: true,
+        studentFee: { select: { batchId: true } },
+      },
+    }),
+    prisma.expense.groupBy({
+      by: ["batchId"],
+      where: { batchId: { not: null } },
+      _sum: { amount: true },
+    }),
+  ]);
+
+  const collectedByBatch = new Map();
+  for (const installment of paidInstallments) {
+    const batchId = installment.studentFee.batchId;
+    collectedByBatch.set(
+      batchId,
+      (collectedByBatch.get(batchId) ?? 0) + toCents(installment.paidAmount),
+    );
+  }
+
+  const expenseByBatch = new Map(
+    expenseTotals.map((row) => [row.batchId, toCents(row._sum.amount)]),
+  );
+
+  const rows = batches
+    .map((batch) => {
+      const netCents = collectedByBatch.get(batch.id) ?? 0;
+      const costCents = expenseByBatch.get(batch.id) ?? 0;
+      return {
+        id: batch.id,
+        name: batch.name,
+        code: batch.code ?? null,
+        netCollected: fromCents(netCents),
+        directCosts: fromCents(costCents),
+        contributionProfit: fromCents(netCents - costCents),
+        _netCents: netCents,
+      };
+    })
+    .filter((row) => row._netCents !== 0 || toCents(row.directCosts) !== 0)
+    .sort((a, b) => b._netCents - a._netCents)
+    .map(({ _netCents, ...row }) => row);
+
+  return rows;
+};
+
 const buildSummary = async (scope) => {
   const { startOfMonth, endOfMonth } = monthWindow();
 
@@ -121,6 +179,7 @@ const buildSummary = async (scope) => {
   const totalRefundCents = toCents(totalRefund._sum.amount);
   const totalSalaryCents = toCents(totalSalary._sum.amount);
   const totalExpenseCents = toCents(totalExpense._sum.amount);
+  const batchSnapshot = await computeBatchSnapshot();
 
   return {
     monthlyFeeCollected: fromCents(monthlyFeeCents),
@@ -139,6 +198,7 @@ const buildSummary = async (scope) => {
     studentCount,
     classCount,
     feeTypeCount,
+    batchSnapshot,
     recentReceipts: recentReceipts.map((receipt) => {
       const amountCents = toCents(receipt.amount);
       const refundedCents = sumCents((receipt.refunds ?? []).map((refund) => refund.amount));

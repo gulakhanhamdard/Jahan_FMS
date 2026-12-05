@@ -17,6 +17,13 @@ const NAV_SECTIONS = [
     title: "People",
     items: [
       {
+        to: "/academic",
+        label: "Academic Setup",
+        icon: "settings",
+        roles: ["ADMIN", "FINANCE", "TEACHER"],
+        permission: PERMISSIONS.ACADEMIC,
+      },
+      {
         to: "/classes",
         label: "Classes",
         icon: "book",
@@ -120,6 +127,7 @@ const ROUTE_META = {
   "/reports": { title: "Reports", icon: "chart" },
   "/reports/institute": { title: "Institute Report", icon: "office" },
   "/classes": { title: "Classes", icon: "book" },
+  "/academic": { title: "Academic Setup", icon: "settings" },
   "/students": { title: "Students", icon: "student" },
   "/attendance": { title: "Attendance", icon: "calendar" },
   "/fees": { title: "Fees", icon: "wallet" },

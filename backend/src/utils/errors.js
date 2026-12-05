@@ -41,6 +41,46 @@ export const businessErrorToResponse = (error) => {
     },
     FEETYPE_NOT_FOUND: { status: 404, message: "Fee type not found" },
     CLASS_NOT_FOUND: { status: 404, message: "Class not found" },
+    CLASS_EXISTS: {
+      status: 409,
+      message: "A class with this batch, shift, name and section already exists.",
+    },
+    CLASS_STRUCTURE_LOCKED: {
+      status: 409,
+      message:
+        "This class already has students or attendance. Create a new class instead of changing its batch or shift.",
+    },
+    BATCH_NOT_FOUND: { status: 404, message: "Batch not found" },
+    BATCH_EXISTS: {
+      status: 409,
+      message: "A batch with that name already exists",
+    },
+    BATCH_IN_USE: {
+      status: 409,
+      message: "This batch has classes, students, fees or expenses. Archive it instead of deleting it.",
+    },
+    BATCH_ARCHIVED: {
+      status: 400,
+      message: "That batch is archived. Choose an active batch or restore it first.",
+    },
+    SHIFT_NOT_FOUND: { status: 404, message: "Shift not found" },
+    SHIFT_EXISTS: {
+      status: 409,
+      message: "A shift with that name already exists",
+    },
+    SHIFT_IN_USE: {
+      status: 409,
+      message: "This shift has classes or fees. Archive it instead of deleting it.",
+    },
+    SHIFT_ARCHIVED: {
+      status: 400,
+      message: "That shift is archived. Choose an active shift or restore it first.",
+    },
+    STUDENT_CLASS_BATCH_MISMATCH: {
+      status: 400,
+      message:
+        "This student's batch does not match the class batch. Choose a matching class or change the student's batch first.",
+    },
     CLASS_HAS_ATTENDANCE: {
       status: 409,
       message: "This class has attendance history and cannot be deleted.",

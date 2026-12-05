@@ -4,7 +4,34 @@ import { fromCents, sumCents, toCents, toNumber } from "../utils/money";
 import { ROLES } from "../constants/roles";
 import { sharesInstituteData, studentScope } from "../utils/scope";
 import { installmentsFor } from "./fee.service";
+import { formatBatchRef, formatShiftRef } from "./class.service";
 import { paginatedResult } from "../utils/pagination";
+import { kabulDateKey } from "../utils/kabulDate";
+
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+// Date-only columns keep the calendar day at UTC midnight. An undefined return
+// means "not provided", while null means "provided but invalid/empty".
+const parseDateOnly = (value) => {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  if (typeof value !== "string" || !DATE_PATTERN.test(value)) return null;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+    ? date
+    : null;
+};
+
+const resolveBatch = async (client, value) => {
+  if (value === undefined || value === null || value === "") return { value: null };
+  const batch = await client.batch.findUnique({
+    where: { id: Number(value) },
+    select: { id: true, archivedAt: true },
+  });
+  if (!batch) return { error: "BATCH_NOT_FOUND" };
+  if (batch.archivedAt) return { error: "BATCH_ARCHIVED" };
+  return { value: batch.id };
+};
 
 const formatStudent = (student) => ({
   id: student.id,
@@ -15,12 +42,19 @@ const formatStudent = (student) => ({
   email: student.email,
   address: student.address,
   status: student.status,
+  batchId: student.batchId ?? null,
+  batch: formatBatchRef(student.batch),
+  admissionDate: student.admissionDate ?? null,
   classId: student.classId,
   class: student.class
     ? {
         id: student.class.id,
         name: student.class.name,
         section: student.class.section,
+        batchId: student.class.batchId ?? null,
+        batch: formatBatchRef(student.class.batch),
+        shiftId: student.class.shiftId ?? null,
+        shift: formatShiftRef(student.class.shift),
         teacherId: student.class.teacherId ?? null,
         teacher: student.class.teacher
           ? {
@@ -43,9 +77,19 @@ const studentClassInclude = {
     id: true,
     name: true,
     section: true,
+    batchId: true,
+    batch: true,
+    shiftId: true,
+    shift: true,
     teacherId: true,
     teacher: { select: { id: true, name: true, email: true } },
   },
+};
+
+const studentInclude = {
+  class: studentClassInclude,
+  batch: true,
+  account: { select: { id: true, email: true } },
 };
 
 const formatInstallment = (installment, discountAmount = 0) => ({
@@ -81,6 +125,10 @@ const formatFeePlan = (plan) => {
       amount: toNumber(plan.feeType.amount),
       period: plan.feeType.period,
     },
+    batchId: plan.batchId ?? null,
+    batch: formatBatchRef(plan.batch),
+    shiftId: plan.shiftId ?? null,
+    shift: formatShiftRef(plan.shift),
     totalAmount: fromCents(totalCents),
     grossAmount: fromCents(totalCents + discountCents),
     discountType: plan.discountType,
@@ -97,7 +145,7 @@ const formatFeePlan = (plan) => {
 };
 
 export const getAllStudents = async (userId, role, filters = {}, pagination = null) => {
-  const { status, classId } = filters;
+  const { status, classId, batchId } = filters;
 
   const where = { ...studentScope(role, userId) };
 
@@ -109,14 +157,15 @@ export const getAllStudents = async (userId, role, filters = {}, pagination = nu
     where.classId = Number(classId);
   }
 
+  if (batchId && !Number.isNaN(Number(batchId))) {
+    where.batchId = Number(batchId);
+  }
+
   const [students, total] = await Promise.all([
     prisma.student.findMany({
       where,
-      include: {
-        class: studentClassInclude,
-        account: { select: { id: true, email: true } },
-      },
-      orderBy: { name: "asc" },
+      include: studentInclude,
+      orderBy: [{ batch: { name: "asc" } }, { name: "asc" }],
       ...(pagination ? { take: pagination.take, skip: pagination.skip } : {}),
     }),
     pagination ? prisma.student.count({ where }) : Promise.resolve(0),
@@ -142,6 +191,7 @@ export const getStudentById = async (userId, id, role) => {
     where: { ...studentScope(role, userId), id: Number(id) },
     include: {
       class: studentClassInclude,
+      batch: true,
       account: isTeacher
         ? false
         : { select: { id: true, email: true } },
@@ -150,6 +200,8 @@ export const getStudentById = async (userId, id, role) => {
         : {
             include: {
               feeType: true,
+              batch: true,
+              shift: true,
               installments: {
                 include: { receipt: true },
                 orderBy: { dueDate: "asc" },
@@ -202,6 +254,51 @@ export const createStudent = async (userId, studentData) => {
       }
     }
 
+    let classRecord = null;
+    if (studentData.classId !== undefined && studentData.classId !== null && studentData.classId !== "") {
+      classRecord = await tx.class.findUnique({
+        where: { id: Number(studentData.classId) },
+        select: { id: true, batchId: true, shiftId: true },
+      });
+      if (!classRecord) {
+        return { error: "CLASS_NOT_FOUND" };
+      }
+    }
+
+    // A student's batch is the intake they were admitted in. When no batch is
+    // given, inherit it from the class. An explicit batch must agree with the
+    // class so revenue is never split across two intakes.
+    let batchId = classRecord?.batchId ?? null;
+    if (studentData.clearBatch) {
+      batchId = null;
+    } else if (
+      studentData.batchId !== undefined &&
+      studentData.batchId !== null &&
+      studentData.batchId !== ""
+    ) {
+      const resolved = await resolveBatch(tx, studentData.batchId);
+      if (resolved.error) {
+        return { error: resolved.error };
+      }
+      batchId = resolved.value;
+    }
+
+    if (
+      classRecord?.batchId &&
+      batchId !== null &&
+      batchId !== classRecord.batchId
+    ) {
+      return { error: "STUDENT_CLASS_BATCH_MISMATCH" };
+    }
+
+    let admissionDate = parseDateOnly(studentData.admissionDate);
+    if (admissionDate === undefined) {
+      admissionDate = parseDateOnly(kabulDateKey(new Date()));
+    }
+    if (studentData.admissionDate !== undefined && admissionDate === null) {
+      return { error: "INVALID_INPUT" };
+    }
+
     const student = await tx.student.create({
       data: {
         admissionNo: studentData.admissionNo.trim(),
@@ -211,10 +308,12 @@ export const createStudent = async (userId, studentData) => {
         email: studentData.email ?? null,
         address: studentData.address ?? null,
         status: studentData.status ?? "ACTIVE",
-        classId: studentData.classId ? Number(studentData.classId) : null,
+        batchId,
+        admissionDate,
+        classId: classRecord?.id ?? null,
         userId,
       },
-      include: { class: studentClassInclude },
+      include: studentInclude,
     });
 
     let feePlan = null;
@@ -228,10 +327,14 @@ export const createStudent = async (userId, studentData) => {
       const count = Math.max(1, Number(studentData.installmentCount) || 1);
       const schedule = installmentsFor(total, count);
 
+      // Snapshot the intake and time band onto the plan so an old plan keeps
+      // reporting against the batch it was sold in.
       feePlan = await tx.studentFee.create({
         data: {
           studentId: student.id,
           feeTypeId: feeType.id,
+          batchId,
+          shiftId: classRecord?.shiftId ?? null,
           totalAmount: total,
           installmentCount: count,
           userId,
@@ -245,6 +348,8 @@ export const createStudent = async (userId, studentData) => {
         },
         include: {
           feeType: true,
+          batch: true,
+          shift: true,
           installments: { include: { receipt: true }, orderBy: { dueDate: "asc" } },
         },
       });
@@ -260,11 +365,67 @@ export const createStudent = async (userId, studentData) => {
 export const updateStudent = async (userId, role, id, studentData) => {
   const existing = await prisma.student.findFirst({
     where: { ...studentScope(role, userId), id: Number(id) },
-    select: { id: true },
+    select: { id: true, classId: true, batchId: true },
   });
 
   if (!existing) {
     return null;
+  }
+
+  const targetClassId = studentData.clearClass
+    ? null
+    : studentData.classId !== undefined
+      ? Number(studentData.classId)
+      : existing.classId;
+
+  let classRecord = null;
+  if (targetClassId) {
+    classRecord = await prisma.class.findUnique({
+      where: { id: targetClassId },
+      select: { id: true, batchId: true, shiftId: true },
+    });
+    if (!classRecord) {
+      return { error: "CLASS_NOT_FOUND" };
+    }
+  }
+
+  let batchId = existing.batchId;
+  let batchProvided = false;
+
+  if (studentData.clearBatch) {
+    batchId = null;
+    batchProvided = true;
+  } else if (
+    studentData.batchId !== undefined &&
+    studentData.batchId !== null &&
+    studentData.batchId !== ""
+  ) {
+    const resolved = await resolveBatch(prisma, studentData.batchId);
+    if (resolved.error) {
+      return { error: resolved.error };
+    }
+    batchId = resolved.value;
+    batchProvided = true;
+  } else if (classRecord?.batchId && existing.batchId === null) {
+    // New class belongs to an intake and the student had none yet: adopt it.
+    batchId = classRecord.batchId;
+    batchProvided = true;
+  }
+
+  if (
+    classRecord?.batchId &&
+    batchId !== null &&
+    batchId !== classRecord.batchId
+  ) {
+    return { error: "STUDENT_CLASS_BATCH_MISMATCH" };
+  }
+
+  let admissionDate;
+  if (studentData.admissionDate !== undefined) {
+    admissionDate = parseDateOnly(studentData.admissionDate);
+    if (admissionDate === null) {
+      return { error: "INVALID_INPUT" };
+    }
   }
 
   const student = await prisma.student.update({
@@ -277,16 +438,15 @@ export const updateStudent = async (userId, role, id, studentData) => {
       email: studentData.email,
       address: studentData.address,
       status: studentData.status,
+      admissionDate,
+      batchId: batchProvided ? batchId : undefined,
       classId: studentData.clearClass
         ? null
         : studentData.classId !== undefined
           ? Number(studentData.classId)
           : undefined,
     },
-    include: {
-      class: studentClassInclude,
-      account: { select: { id: true, email: true } },
-    },
+    include: studentInclude,
   });
 
   return formatStudent(student);
@@ -421,8 +581,11 @@ export const getStudentPortal = async (userId) => {
   const student = await prisma.student.findFirst({
     where: { accountId: userId },
     include: {
+      batch: true,
       class: {
         include: {
+          batch: true,
+          shift: true,
           teacher: { select: { id: true, name: true, email: true } },
           schedules: { orderBy: [{ dayOfWeek: "asc" }, { startTime: "asc" }] },
           materials: { orderBy: { createdAt: "desc" } },
@@ -431,6 +594,8 @@ export const getStudentPortal = async (userId) => {
       feePlans: {
         include: {
           feeType: true,
+          batch: true,
+          shift: true,
           installments: {
             include: { receipt: true },
             orderBy: { dueDate: "asc" },
@@ -459,12 +624,19 @@ export const getStudentPortal = async (userId) => {
       phone: student.phone,
       email: student.email,
       address: student.address,
+      batchId: student.batchId ?? null,
+      batch: formatBatchRef(student.batch),
+      admissionDate: student.admissionDate ?? null,
     },
     class: student.class
       ? {
           id: student.class.id,
           name: student.class.name,
           section: student.class.section,
+          batchId: student.class.batchId ?? null,
+          batch: formatBatchRef(student.class.batch),
+          shiftId: student.class.shiftId ?? null,
+          shift: formatShiftRef(student.class.shift),
           teacher: student.class.teacher
             ? {
                 id: student.class.teacher.id,

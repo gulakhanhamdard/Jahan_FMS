@@ -1,4 +1,5 @@
 export const PERMISSIONS = {
+  ACADEMIC: "ACADEMIC",
   CLASSES: "CLASSES",
   STUDENTS: "STUDENTS",
   ATTENDANCE: "ATTENDANCE",
@@ -8,6 +9,11 @@ export const PERMISSIONS = {
 };
 
 export const PERMISSION_OPTIONS = [
+  {
+    value: PERMISSIONS.ACADEMIC,
+    label: "Academic setup",
+    description: "Manage intakes (batches) and class shifts.",
+  },
   {
     value: PERMISSIONS.CLASSES,
     label: "Classes",

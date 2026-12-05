@@ -23,16 +23,46 @@ const DAY_NAMES = [
   "Saturday",
 ];
 
-const emptyClass = { name: "", section: "", teacherId: "" };
+const emptyClass = { name: "", section: "", teacherId: "", batchId: "", shiftId: "" };
+
+const formatShiftRange = (shift) => {
+  if (!shift) return "";
+  if (shift.startTime && shift.endTime) {
+    return `${shift.startTime}–${shift.endTime}`;
+  }
+  return "";
+};
+
+const BatchBadge = ({ batch }) =>
+  batch ? (
+    <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[11px] font-semibold text-teal-700">
+      {batch.name}
+    </span>
+  ) : (
+    <span className="text-xs text-slate-400">—</span>
+  );
+
+const ShiftBadge = ({ shift }) =>
+  shift ? (
+    <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-700">
+      {shift.name}
+      {formatShiftRange(shift) ? ` · ${formatShiftRange(shift)}` : ""}
+    </span>
+  ) : (
+    <span className="text-xs text-slate-400">—</span>
+  );
 
 const ClassFields = ({
   value,
   onChange,
   teachers,
+  batches = [],
+  shifts = [],
   showTeacher,
   teacherRequired = false,
   idPrefix,
   lockName = false,
+  lockStructure = false,
 }) => (
   <div className="grid gap-3 sm:grid-cols-3">
     <FormField label="Class name" htmlFor={`${idPrefix}-name`} hint="e.g. Grade 5">
@@ -56,6 +86,50 @@ const ClassFields = ({
         placeholder="e.g. A"
         className={inputClass}
       />
+    </FormField>
+
+    <FormField
+      label="Batch"
+      htmlFor={`${idPrefix}-batch`}
+      hint={lockStructure ? "Locked — this class already has history" : "Intake this class belongs to"}
+    >
+      <select
+        id={`${idPrefix}-batch`}
+        value={value.batchId}
+        onChange={(event) => onChange({ ...value, batchId: event.target.value })}
+        disabled={lockStructure}
+        className={`${inputClass} ${lockStructure ? "cursor-not-allowed bg-slate-50 text-slate-500" : ""}`}
+      >
+        <option value="">No batch</option>
+        {batches.map((batch) => (
+          <option key={batch.id} value={batch.id}>
+            {batch.name}
+            {batch.code ? ` (${batch.code})` : ""}
+          </option>
+        ))}
+      </select>
+    </FormField>
+
+    <FormField
+      label="Shift"
+      htmlFor={`${idPrefix}-shift`}
+      hint={lockStructure ? "Locked — this class already has history" : "Class time band"}
+    >
+      <select
+        id={`${idPrefix}-shift`}
+        value={value.shiftId}
+        onChange={(event) => onChange({ ...value, shiftId: event.target.value })}
+        disabled={lockStructure}
+        className={`${inputClass} ${lockStructure ? "cursor-not-allowed bg-slate-50 text-slate-500" : ""}`}
+      >
+        <option value="">No shift</option>
+        {shifts.map((shift) => (
+          <option key={shift.id} value={shift.id}>
+            {shift.name}
+            {shift.startTime ? ` · ${shift.startTime}–${shift.endTime}` : ""}
+          </option>
+        ))}
+      </select>
     </FormField>
 
     {showTeacher && (
@@ -443,6 +517,12 @@ const ClassDetailPanel = ({ classRecord }) => {
           </span>
         </span>
         <span className="text-slate-500">
+          Batch: <BatchBadge batch={detail.batch} />
+        </span>
+        <span className="text-slate-500">
+          Shift: <ShiftBadge shift={detail.shift} />
+        </span>
+        <span className="text-slate-500">
           Teacher:{" "}
           <span className="font-semibold text-slate-900">
             {detail.teacher ? detail.teacher.name : "Not assigned"}
@@ -623,6 +703,8 @@ const ClassesPage = () => {
   const toast = useToast();
   const [classList, setClassList] = useState([]);
   const [teachers, setTeachers] = useState([]);
+  const [batches, setBatches] = useState([]);
+  const [shifts, setShifts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -641,15 +723,21 @@ const ClassesPage = () => {
   useEffect(() => {
     let cancelled = false;
 
-    const requests = [api.get("/classes")];
+    const requests = [
+      api.get("/classes"),
+      api.get("/academic/batches").catch(() => []),
+      api.get("/academic/shifts").catch(() => []),
+    ];
     if (canAssignTeacher) {
       requests.push(api.get("/users/teachers").catch(() => []));
     }
 
     Promise.all(requests)
-      .then(([classData, teacherList]) => {
+      .then(([classData, batchData, shiftData, teacherList]) => {
         if (!cancelled) {
           setClassList(classData);
+          setBatches(batchData ?? []);
+          setShifts(shiftData ?? []);
           setTeachers(teacherList ?? []);
           setLoading(false);
         }
@@ -689,6 +777,8 @@ const ClassesPage = () => {
       const payload = {
         name: draft.name.trim(),
         section: draft.section.trim() || null,
+        batchId: draft.batchId ? Number(draft.batchId) : null,
+        shiftId: draft.shiftId ? Number(draft.shiftId) : null,
       };
       if (canAssignTeacher) {
         payload.teacherId = draft.teacherId ? Number(draft.teacherId) : null;
@@ -712,6 +802,8 @@ const ClassesPage = () => {
       name: classRecord.name,
       section: classRecord.section ?? "",
       teacherId: classRecord.teacher ? String(classRecord.teacher.id) : "",
+      batchId: classRecord.batchId ? String(classRecord.batchId) : "",
+      shiftId: classRecord.shiftId ? String(classRecord.shiftId) : "",
     });
   };
 
@@ -724,10 +816,19 @@ const ClassesPage = () => {
 
     setSubmitting(true);
     try {
+      const locked = (editingClass?.studentCount ?? 0) > 0;
       const payload = {
         name: editClassValue.name.trim(),
         section: editClassValue.section.trim() || null,
       };
+      if (!locked) {
+        payload.batchId = editClassValue.batchId
+          ? Number(editClassValue.batchId)
+          : null;
+        payload.shiftId = editClassValue.shiftId
+          ? Number(editClassValue.shiftId)
+          : null;
+      }
       if (canAssignTeacher) {
         payload.teacherId = editClassValue.teacherId
           ? Number(editClassValue.teacherId)
@@ -777,6 +878,20 @@ const ClassesPage = () => {
           ) : null}
         </div>
       ),
+    },
+    {
+      key: "batch",
+      header: "Batch",
+      sortable: true,
+      sortValue: (classRecord) => classRecord.batch?.name ?? "",
+      render: (classRecord) => <BatchBadge batch={classRecord.batch} />,
+    },
+    {
+      key: "shift",
+      header: "Shift",
+      sortable: true,
+      sortValue: (classRecord) => classRecord.shift?.name ?? "",
+      render: (classRecord) => <ShiftBadge shift={classRecord.shift} />,
     },
     {
       key: "teacher",
@@ -830,7 +945,13 @@ const ClassesPage = () => {
         columns={columns}
         searchPlaceholder="Search classes..."
         searchValue={(classRecord) =>
-          [classRecord.name, classRecord.section, classRecord.teacher?.name]
+          [
+            classRecord.name,
+            classRecord.section,
+            classRecord.teacher?.name,
+            classRecord.batch?.name,
+            classRecord.shift?.name,
+          ]
             .filter(Boolean)
             .join(" ")
         }
@@ -892,6 +1013,8 @@ const ClassesPage = () => {
             value={draft}
             onChange={setDraft}
             teachers={teachers}
+            batches={batches}
+            shifts={shifts}
             showTeacher={canAssignTeacher}
             teacherRequired={canAssignTeacher}
             idPrefix="class-create"
@@ -929,7 +1052,10 @@ const ClassesPage = () => {
             value={editClassValue}
             onChange={setEditClassValue}
             teachers={teachers}
+            batches={batches}
+            shifts={shifts}
             showTeacher={canAssignTeacher}
+            lockStructure={(editingClass?.studentCount ?? 0) > 0}
             idPrefix="class-edit"
           />
         </form>

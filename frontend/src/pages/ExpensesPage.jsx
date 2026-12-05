@@ -14,9 +14,10 @@ const emptyExpense = () => ({
   description: "",
   amount: "",
   paidOn: toDateInput(new Date()),
+  batchId: "",
 });
 
-const ExpenseFields = ({ value, onChange, idPrefix }) => (
+const ExpenseFields = ({ value, onChange, batches = [], idPrefix }) => (
   <div className="grid gap-3 sm:grid-cols-2">
     <FormField
       label="Description"
@@ -57,6 +58,26 @@ const ExpenseFields = ({ value, onChange, idPrefix }) => (
         className={inputClass}
       />
     </FormField>
+    <FormField
+      label="Charge to batch"
+      htmlFor={`${idPrefix}-batch`}
+      hint="Optional — leave blank for shared institute overhead"
+    >
+      <select
+        id={`${idPrefix}-batch`}
+        value={value.batchId}
+        onChange={(event) => onChange({ ...value, batchId: event.target.value })}
+        className={inputClass}
+      >
+        <option value="">Institute overhead (no batch)</option>
+        {batches.map((batch) => (
+          <option key={batch.id} value={batch.id}>
+            {batch.name}
+            {batch.code ? ` (${batch.code})` : ""}
+          </option>
+        ))}
+      </select>
+    </FormField>
   </div>
 );
 
@@ -73,6 +94,7 @@ const validateExpense = (value) => {
 const ExpensesPage = () => {
   const toast = useToast();
   const [expenses, setExpenses] = useState([]);
+  const [batches, setBatches] = useState([]);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [loading, setLoading] = useState(true);
@@ -93,11 +115,14 @@ const ExpensesPage = () => {
   useEffect(() => {
     let cancelled = false;
 
-    api
-      .get("/expenses")
-      .then((data) => {
+    Promise.all([
+      api.get("/expenses"),
+      api.get("/academic/batches").catch(() => []),
+    ])
+      .then(([data, batchList]) => {
         if (!cancelled) {
           setExpenses(data);
+          setBatches(batchList ?? []);
           setLoading(false);
         }
       })
@@ -141,6 +166,7 @@ const ExpensesPage = () => {
         description: draft.description.trim(),
         amount: Number(draft.amount),
         paidOn: draft.paidOn || undefined,
+        batchId: draft.batchId ? Number(draft.batchId) : null,
       });
       setCreating(false);
       setDraft(emptyExpense());
@@ -160,6 +186,7 @@ const ExpensesPage = () => {
       description: expense.description,
       amount: String(expense.amount),
       paidOn: toDateInput(expense.paidOn),
+      batchId: expense.batchId ? String(expense.batchId) : "",
     });
   };
 
@@ -177,6 +204,7 @@ const ExpensesPage = () => {
         description: editValue.description.trim(),
         amount: Number(editValue.amount),
         paidOn: changedDateInput(editValue.paidOn, editing.paidOn),
+        batchId: editValue.batchId ? Number(editValue.batchId) : null,
       });
       setEditing(null);
       const synced = showMutationFeedback(toast, result, "Expense updated");
@@ -213,6 +241,20 @@ const ExpensesPage = () => {
       render: (expense) => (
         <span className="font-medium text-slate-900">{expense.description}</span>
       ),
+    },
+    {
+      key: "batch",
+      header: "Batch",
+      sortable: true,
+      sortValue: (expense) => expense.batch?.name ?? "",
+      render: (expense) =>
+        expense.batch ? (
+          <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[11px] font-semibold text-teal-700">
+            {expense.batch.name}
+          </span>
+        ) : (
+          <span className="text-xs text-slate-400">Overhead</span>
+        ),
     },
     {
       key: "paidOn",
@@ -332,7 +374,7 @@ const ExpensesPage = () => {
       >
         <form id="expense-create-form" onSubmit={handleCreate} className="space-y-3">
           {error && <Alert type="error" message={error} />}
-          <ExpenseFields value={draft} onChange={setDraft} idPrefix="expense-create" />
+          <ExpenseFields value={draft} onChange={setDraft} batches={batches} idPrefix="expense-create" />
         </form>
       </Modal>
 
@@ -362,7 +404,7 @@ const ExpensesPage = () => {
         }
       >
         <form id="expense-edit-form" onSubmit={handleUpdate}>
-          <ExpenseFields value={editValue} onChange={setEditValue} idPrefix="expense-edit" />
+          <ExpenseFields value={editValue} onChange={setEditValue} batches={batches} idPrefix="expense-edit" />
         </form>
       </Modal>
 
