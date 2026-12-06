@@ -39,16 +39,21 @@ const SalariesPage = () => {
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(null);
+  const [payroll, setPayroll] = useState(null);
+  const [payrollPeriod, setPayrollPeriod] = useState(toMonthInput(new Date()));
+  const [generatingPayroll, setGeneratingPayroll] = useState(false);
 
   const refresh = async () => {
-    const [staffData, rateData, paymentData] = await Promise.all([
+    const [staffData, rateData, paymentData, payrollData] = await Promise.all([
       api.get("/staff"),
       api.get("/salaries/rates"),
       api.get("/salaries/payments"),
+      api.get(`/salaries/payroll?periodMonth=${payrollPeriod}`),
     ]);
     setStaff(staffData);
     setRates(rateData);
     setPayments(paymentData);
+    setPayroll(payrollData);
   };
 
   useEffect(() => {
@@ -57,26 +62,26 @@ const SalariesPage = () => {
       api.get("/staff"),
       api.get("/salaries/rates"),
       api.get("/salaries/payments"),
+      api.get(`/salaries/payroll?periodMonth=${payrollPeriod}`),
     ])
-      .then(([staffData, rateData, paymentData]) => {
-        if (!cancelled) {
-          setStaff(staffData);
-          setRates(rateData);
-          setPayments(paymentData);
-          setLoading(false);
-        }
+      .then(([staffData, rateData, paymentData, payrollData]) => {
+        if (cancelled) return;
+        setStaff(staffData);
+        setRates(rateData);
+        setPayments(paymentData);
+        setPayroll(payrollData);
+        setLoading(false);
       })
       .catch((err) => {
-        if (!cancelled) {
-          setError(err.message);
-          setLoading(false);
-        }
+        if (cancelled) return;
+        setError(err.message);
+        setLoading(false);
       });
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [payrollPeriod]);
 
   const rateForPayment = useMemo(() => {
     if (!paymentForm.staffId || !paymentForm.periodMonth) return null;
@@ -227,6 +232,27 @@ const SalariesPage = () => {
     }
   };
 
+  const generatePayroll = async (event) => {
+    event.preventDefault();
+    if (!payrollPeriod) {
+      setFormError("Choose the month of the payroll run.");
+      return;
+    }
+    setGeneratingPayroll(true);
+    setFormError("");
+    try {
+      const result = await api.post("/salaries/payroll/generate", { periodMonth: payrollPeriod });
+      setPayroll(result);
+      if (showMutationFeedback(toast, result, `Payroll run generated for ${payrollPeriod}`)) {
+        await refresh();
+      }
+    } catch (err) {
+      setFormError(err.message);
+    } finally {
+      setGeneratingPayroll(false);
+    }
+  };
+
   const rateColumns = [
     {
       key: "staff",
@@ -305,6 +331,64 @@ const SalariesPage = () => {
       />
 
       {error && <Alert type="error" message={error} />}
+
+      <div className="card overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">Payroll run</h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Generate monthly salary payments for staff who have an effective rate.
+            </p>
+          </div>
+        </div>
+        <form onSubmit={generatePayroll} className="flex flex-col gap-3 p-5 sm:flex-row sm:items-end">
+          <div>
+            <label htmlFor="payroll-period" className="mb-1 block text-xs font-semibold text-slate-600">
+              Payroll month
+            </label>
+            <input
+              id="payroll-period"
+              type="month"
+              value={payrollPeriod}
+              onChange={(event) => setPayrollPeriod(event.target.value)}
+              className={inputClass}
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={generatingPayroll}
+            className="rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-60"
+          >
+            {generatingPayroll ? "Generating..." : "Generate payroll run"}
+          </button>
+        </form>
+        {payroll?.totals && (
+          <div className="grid gap-3 border-t border-slate-200 p-5 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">Total due</p>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-slate-900">
+                {formatCurrency(payroll.totals.totalDue ?? 0)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">Paid</p>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-slate-900">
+                {formatCurrency(payroll.totals.totalPaid ?? 0)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">Outstanding</p>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-slate-900">
+                {formatCurrency(payroll.totals.outstanding ?? 0)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">Staff due</p>
+              <p className="mt-1.5 text-2xl font-bold tabular-nums text-slate-900">{payroll.totals.due ?? 0}</p>
+            </div>
+          </div>
+        )}
+      </div>
 
       <DataTable
         title="Salary payments"

@@ -1,6 +1,7 @@
 import prisma from "../prisma";
 import { parseKabulDate } from "../utils/kabulDate";
 import { toNumber } from "../utils/money";
+import { PERIOD_MONTH_PATTERN } from "../constants/staff";
 
 const staffSelection = { id: true, staffNo: true, name: true, designation: true };
 
@@ -73,6 +74,101 @@ export const deleteSalaryRate = async (id) => {
   }
   await prisma.staffSalary.delete({ where: { id: existing.id } });
   return true;
+};
+
+export const getPayrollSummary = async (periodMonth) => {
+  if (typeof periodMonth !== "string" || !PERIOD_MONTH_PATTERN.test(periodMonth)) {
+    return { error: "INVALID_INPUT" };
+  }
+
+  const periodStart = new Date(`${periodMonth}-01T00:00:00.000Z`);
+  const [staffList, payments] = await Promise.all([
+    prisma.staff.findMany({
+      where: { deletedAt: null },
+      include: {
+        salaryRates: {
+          where: { effectiveFrom: { lte: periodStart } },
+          orderBy: [{ effectiveFrom: "desc" }, { id: "desc" }],
+          take: 1,
+        },
+      },
+      orderBy: { name: "asc" },
+    }),
+    prisma.salaryPayment.findMany({
+      where: { periodMonth },
+      select: { id: true, staffId: true, amount: true, paidOn: true },
+    }),
+  ]);
+
+  const paidByStaffId = new Map(payments.map((payment) => [payment.staffId, payment]));
+  const staff = staffList.map((staff) => {
+    const rate = staff.salaryRates[0] ?? null;
+    const dueAmount = rate ? Number(rate.amount) : 0;
+    const payment = paidByStaffId.get(staff.id) ?? null;
+    const paid = Boolean(payment);
+    const amount = payment ? Number(payment.amount) : dueAmount;
+
+    return {
+      staffId: staff.id,
+      staffNo: staff.staffNo,
+      name: staff.name,
+      designation: staff.designation,
+      email: staff.email,
+      rateAmount: dueAmount,
+      effectiveFrom: rate?.effectiveFrom ?? null,
+      paymentId: payment?.id ?? null,
+      amount,
+      paidOn: payment?.paidOn ?? null,
+      status: paid ? "PAID" : rate ? "DUE" : "UNRATED",
+    };
+  });
+
+  const dueRows = staff.filter((row) => row.status === "DUE");
+  const paidRows = staff.filter((row) => row.status === "PAID");
+  const totalDue = dueRows.reduce((sum, row) => sum + row.rateAmount, 0);
+  const totalPaid = paidRows.reduce((sum, row) => sum + row.amount, 0);
+  const outstanding = Math.max(0, totalDue - totalPaid);
+  const totals = {
+    due: dueRows.length,
+    paid: paidRows.length,
+    outstanding,
+    totalDue,
+    totalPaid,
+  };
+
+  return {
+    periodMonth,
+    activeStaff: staffList.length,
+    withRate: staff.filter((row) => row.rateAmount > 0).length,
+    ...totals,
+    totals,
+    staff,
+  };
+};
+
+export const generatePayrollRun = async (userId, periodMonth) => {
+  const summary = await getPayrollSummary(periodMonth);
+  if (summary.error) {
+    return summary;
+  }
+
+  const generated = [];
+  for (const row of summary.staff) {
+    if (row.status !== "DUE") {
+      continue;
+    }
+    const payment = await createSalaryPayment(userId, {
+      staffId: row.staffId,
+      periodMonth,
+      amount: row.rateAmount,
+    });
+    if (payment.error) {
+      return payment;
+    }
+    generated.push(payment);
+  }
+
+  return { periodMonth, generated };
 };
 
 export const getSalaryPayments = async (filters = {}) => {

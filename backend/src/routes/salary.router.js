@@ -5,6 +5,7 @@ import { authorizeRoleOrPermission } from "../middleware/role.middleware";
 import { ROLES } from "../constants/roles";
 import { PERMISSIONS } from "../constants/permissions";
 import {
+  validatePayrollRun,
   validateSalaryPayment,
   validateSalaryPaymentUpdate,
   validateStaffSalary,
@@ -15,8 +16,10 @@ import {
   createSalaryRateController,
   deleteSalaryPaymentController,
   deleteSalaryRateController,
+  getPayrollSummaryController,
   getSalaryPaymentsController,
   getSalaryRatesController,
+  generatePayrollRunController,
   updateSalaryPaymentController,
   updateSalaryRateController,
 } from "../controllers/salary.controller";
@@ -32,6 +35,9 @@ router.get("/rates", getSalaryRatesController);
 router.post("/rates", validateStaffSalary, syncMutation(createSalaryRateController));
 router.patch("/rates/:id", validateStaffSalaryUpdate, syncMutation(updateSalaryRateController));
 router.delete("/rates/:id", syncMutation(deleteSalaryRateController));
+
+router.get("/payroll", validatePayrollRun, getPayrollSummaryController);
+router.post("/payroll/generate", validatePayrollRun, syncMutation(generatePayrollRunController));
 
 router.get("/payments", getSalaryPaymentsController);
 router.post("/payments", validateSalaryPayment, syncMutation(createSalaryPaymentController));

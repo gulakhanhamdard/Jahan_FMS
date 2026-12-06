@@ -273,3 +273,51 @@ test("staff safe delete archives the record and preserves payroll history", asyn
   await prisma.salaryPayment.deleteMany({ where: { staffId: staff.data.id } });
   await prisma.staff.delete({ where: { id: staff.data.id } });
 });
+
+test("payroll summary reports due and paid salaries for a month", async () => {
+  const staff = await post("/staff", { staffNo: `ST-${between(1000, 9999)}`, name: "Payroll Summary Teacher" });
+  await post("/salaries/rates", { staffId: staff.data.id, amount: 45000, effectiveFrom: "2026-01-01" });
+  const payment = await post("/salaries/payments", { staffId: staff.data.id, periodMonth: "2026-06", amount: 45000 });
+  assert.equal(payment.status, 201);
+
+  const summary = await get("/salaries/payroll?periodMonth=2026-06");
+  assert.equal(summary.status, 200);
+  assert.equal(summary.data.periodMonth, "2026-06");
+  assert.equal(summary.data.totals.paid, 1);
+  assert.equal(summary.data.totals.due, 0);
+  assert.equal(summary.data.totals.outstanding, 0);
+
+  const unpaidSummary = await get("/salaries/payroll?periodMonth=2026-07");
+  assert.equal(unpaidSummary.status, 200);
+  assert.equal(unpaidSummary.data.totals.due, 1);
+  assert.equal(unpaidSummary.data.totals.paid, 0);
+  assert.equal(unpaidSummary.data.totals.totalDue, 45000);
+
+  await prisma.salaryPayment.deleteMany({ where: { staffId: staff.data.id } });
+  await prisma.staff.delete({ where: { id: staff.data.id } });
+});
+
+test("payroll run generates unpaid staff salary payments for a month", async () => {
+  const staff = await post("/staff", { staffNo: `ST-${between(1000, 9999)}`, name: "Payroll Run Teacher" });
+  await post("/salaries/rates", { staffId: staff.data.id, amount: 55000, effectiveFrom: "2026-01-01" });
+
+  const run = await post("/salaries/payroll/generate", { periodMonth: "2026-08" });
+  assert.equal(run.status, 201);
+  assert.equal(run.data.periodMonth, "2026-08");
+  assert.equal(run.data.generated.length, 1);
+  assert.equal(run.data.generated[0].staff.id, staff.data.id);
+  assert.equal(run.data.generated[0].amount, 55000);
+
+  const secondRun = await post("/salaries/payroll/generate", { periodMonth: "2026-08" });
+  assert.equal(secondRun.status, 201);
+  assert.equal(secondRun.data.generated.length, 0);
+
+  await prisma.salaryPayment.deleteMany({ where: { staffId: staff.data.id } });
+  await prisma.staff.delete({ where: { id: staff.data.id } });
+});
+
+test("payroll generation rejects invalid periods", async () => {
+  const response = await post("/salaries/payroll/generate", { periodMonth: "2026-13" });
+  assert.equal(response.status, 400);
+  assert.match(response.data.message, /YYYY-MM/);
+});

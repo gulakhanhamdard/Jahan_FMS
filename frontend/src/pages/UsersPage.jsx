@@ -16,14 +16,12 @@ const ROLES = [
   { value: "ADMIN", label: "Administrator" },
   { value: "FINANCE", label: "Finance" },
   { value: "TEACHER", label: "Teacher" },
-  { value: "STUDENT", label: "Student" },
 ];
 
 const ROLE_BADGE = {
   ADMIN: { label: "Administrator", className: "bg-violet-50 text-violet-700" },
   FINANCE: { label: "Finance", className: "bg-teal-50 text-teal-700" },
   TEACHER: { label: "Teacher", className: "bg-sky-50 text-sky-700" },
-  STUDENT: { label: "Student", className: "bg-amber-50 text-amber-700" },
 };
 
 const UsersPage = () => {

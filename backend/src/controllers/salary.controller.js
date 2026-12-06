@@ -1,5 +1,7 @@
 import { Prisma } from "../../generated/prisma/client";
 import {
+  generatePayrollRun,
+  getPayrollSummary,
   createSalaryPayment,
   createSalaryRate,
   deleteSalaryPayment,
@@ -14,6 +16,32 @@ import { businessErrorToResponse } from "../utils/errors";
 const respondToBusinessError = (res, error) => {
   const mapped = businessErrorToResponse(error);
   return res.status(mapped.status).json({ message: mapped.message });
+};
+
+export const getPayrollSummaryController = async (req, res) => {
+  try {
+    const result = await getPayrollSummary(req.query.periodMonth);
+    if (result.error) {
+      return respondToBusinessError(res, result.error);
+    }
+    res.status(200).json(result);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Something went wrong on the server" });
+  }
+};
+
+export const generatePayrollRunController = async (req, res) => {
+  try {
+    const result = await generatePayrollRun(req.user.id, req.body.periodMonth);
+    if (result.error) {
+      return respondToBusinessError(res, result.error);
+    }
+    res.status(201).json(result);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Something went wrong on the server" });
+  }
 };
 
 export const getSalaryRatesController = async (req, res) => {

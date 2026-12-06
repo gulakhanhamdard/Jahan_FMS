@@ -203,6 +203,20 @@ test("shifts support create, validation, update and delete", async () => {
   assert.equal(updated.data.name, `TEST-Afternoon-Renamed-${stamp}`);
   assert.equal(updated.data.startTime, "13:00");
 
+  const archived = await patch(`/academic/shifts/${created.data.id}`, { archived: true });
+  assert.equal(archived.status, 200);
+  assert.equal(archived.data.archived, true);
+
+  const visible = await get("/academic/shifts");
+  assert.ok(!visible.data.some((row) => row.id === created.data.id));
+
+  const all = await get("/academic/shifts?includeArchived=true");
+  assert.ok(all.data.some((row) => row.id === created.data.id));
+
+  const restored = await patch(`/academic/shifts/${created.data.id}`, { archived: false });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.data.archived, false);
+
   const removed = await del(`/academic/shifts/${created.data.id}`);
   assert.equal(removed.status, 204);
 });

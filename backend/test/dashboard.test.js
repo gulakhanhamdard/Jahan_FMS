@@ -10,6 +10,7 @@ import {
   createTestUser,
 } from "./helpers.js";
 import prisma from "../src/prisma";
+import { kabulDateKey } from "../src/utils/kabulDate";
 
 let server;
 let baseUrl;
@@ -18,7 +19,10 @@ let adminToken;
 let memberToken;
 let teacherId;
 let teacherToken;
+let financeToken;
 let officeTeacherId;
+let teacherClassId;
+let teacherStudentId;
 let baseline;
 let seedReceiptNumber;
 
@@ -79,7 +83,8 @@ before(async () => {
     { name: "Teacher Grade" },
     teacherToken,
   );
-  await postJson(
+  teacherClassId = teacherCls.data.id;
+  const teacherStudent = await postJson(
     baseUrl,
     "/students",
     {
@@ -89,12 +94,41 @@ before(async () => {
     },
     teacherToken,
   );
+  teacherStudentId = teacherStudent.data.id;
+  const attendance = await postJson(
+    baseUrl,
+    "/attendance/sessions",
+    {
+      classId: teacherClassId,
+      date: kabulDateKey(new Date()),
+      entries: [{ studentId: teacherStudentId, status: "PRESENT" }],
+    },
+    teacherToken,
+  );
+  if (attendance.status !== 200) {
+    throw new Error(`seed attendance failed: ${JSON.stringify(attendance)}`);
+  }
   await postJson(
     baseUrl,
     `/classes/${teacherCls.data.id}/materials`,
     { title: "Teacher Material" },
     teacherToken,
   );
+
+  const finance = await createTestUser({
+    name: "Dash Finance",
+    email: uniqueEmail("dash-finance"),
+    password: "password123",
+  });
+  await prisma.user.update({
+    where: { id: finance.data.id },
+    data: { role: "FINANCE" },
+  });
+  const financeLogin = await postJson(baseUrl, "/users/login", {
+    email: finance.data.email,
+    password: "password123",
+  });
+  financeToken = financeLogin.data.token;
 
   const officeTeacher = await createTestUser({
     name: "Dash Office Teacher",
@@ -163,6 +197,12 @@ test("GET /dashboard/summary reports auto-computed fee finances scoped to the us
   assert.equal(data.studentCount, baseline.data.studentCount + 2);
   assert.equal(data.classCount, baseline.data.classCount + 2);
   assert.equal(data.feeTypeCount, baseline.data.feeTypeCount + 1);
+  assert.equal(data.todayAttendance.present, baseline.data.todayAttendance.present + 1);
+  assert.equal(data.todayAttendance.marked, baseline.data.todayAttendance.marked + 1);
+  assert.equal(
+    data.todayAttendance.classesMarked,
+    baseline.data.todayAttendance.classesMarked + 1,
+  );
   assert.ok(data.recentReceipts.length >= 1);
   assert.ok(
     data.recentReceipts.some(
@@ -185,7 +225,21 @@ test("GET /dashboard/admin/summary returns org-wide totals for ADMIN", async () 
   assert.ok(data.totalUsers >= 2);
   assert.ok(data.monthlyFeeCollected >= 800);
   assert.ok(data.classCount >= 1);
+  assert.ok(data.todayAttendance.present >= 1);
+  assert.ok(data.todayAttendance.classesMarked >= 1);
   assert.ok(data.recentReceipts.length > 0);
+});
+
+test("GET /dashboard/summary includes today's attendance for finance", async () => {
+  const { status, data } = await getJson(baseUrl, "/dashboard/summary", financeToken);
+
+  assert.equal(status, 200);
+  assert.ok(data.todayAttendance);
+  assert.ok(data.todayAttendance.present >= 1);
+  assert.ok(data.todayAttendance.marked >= 1);
+  assert.ok(data.todayAttendance.classesMarked >= 1);
+  assert.ok(data.todayAttendance.attendanceRate > 0);
+  assert.equal(data.totalUsers, undefined);
 });
 
 test("GET /dashboard/teacher returns class, student and material counts with no money fields", async () => {
@@ -199,6 +253,28 @@ test("GET /dashboard/teacher returns class, student and material counts with no 
   assert.equal(data.classes[0].studentCount, 1);
   assert.equal(data.classes[0].materials.length, 1);
   assert.ok("teacher" in data.classes[0]);
+  assert.deepEqual(
+    {
+      present: data.todayAttendance.present,
+      late: data.todayAttendance.late,
+      absent: data.todayAttendance.absent,
+      marked: data.todayAttendance.marked,
+      attendanceRate: data.todayAttendance.attendanceRate,
+      classesMarked: data.todayAttendance.classesMarked,
+      classCount: data.todayAttendance.classCount,
+      studentCount: data.todayAttendance.studentCount,
+    },
+    {
+      present: 1,
+      late: 0,
+      absent: 0,
+      marked: 1,
+      attendanceRate: 100,
+      classesMarked: 1,
+      classCount: 1,
+      studentCount: 1,
+    },
+  );
   assert.equal(data.feeCollected, undefined);
   assert.equal(data.monthlyNet, undefined);
   assert.equal(data.outstandingDues, undefined);

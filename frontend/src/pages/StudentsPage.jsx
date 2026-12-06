@@ -48,6 +48,29 @@ const emptyStudent = {
 const DUPLICATE_ADMISSION_MESSAGE =
   "This admission number is already used by another student. Each student must have a unique ID.";
 
+const generateLoginPassword = () => {
+  const characters =
+    "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  let password = "";
+  for (let index = 0; index < 12; index += 1) {
+    password += characters[Math.floor(Math.random() * characters.length)];
+  }
+  return password;
+};
+
+const generateLoginEmail = (admissionNo, email) => {
+  const provided = String(email ?? "").trim();
+  const emailPattern = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+  if (emailPattern.test(provided)) {
+    return provided;
+  }
+  const slug = String(admissionNo ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `${slug || "student"}@students.fms.app`;
+};
+
 const StudentFields = ({
   value,
   onChange,
@@ -844,6 +867,23 @@ const StudentsPage = () => {
       const synced = showMutationFeedback(toast, result, "Student created");
       if (!synced) return;
       await fetchStudents();
+
+      if (result.data?.id) {
+        const loginEmail = generateLoginEmail(draft.admissionNo, draft.email);
+        const loginPassword = generateLoginPassword();
+        try {
+          const login = await api.post(`/students/${result.data.id}/account`, {
+            name: draft.name.trim(),
+            email: loginEmail,
+            password: loginPassword,
+          });
+          toast.success(
+            `Student created and portal login linked (${login.user?.email ?? loginEmail})`,
+          );
+        } catch (err) {
+          toast.error(`Student created, but the portal login failed: ${err.message}`);
+        }
+      }
     } catch (err) {
       toast.error(err.message);
     } finally {

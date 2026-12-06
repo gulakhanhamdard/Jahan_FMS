@@ -3,7 +3,7 @@ import { fromCents, sumCents, toCents } from "../utils/money";
 import { INSTALLMENT_STATUSES } from "../constants/fee";
 import { ROLES } from "../constants/roles";
 import { classScope, studentScope } from "../utils/scope";
-import { kabulMonthStart } from "../utils/kabulDate";
+import { kabulDateKey, kabulMonthStart } from "../utils/kabulDate";
 
 const monthWindow = () => {
   const now = new Date();
@@ -109,6 +109,72 @@ const computeBatchSnapshot = async () => {
   return rows;
 };
 
+// Attendance is counted per student, not per session, so marking both a daily
+// and an evening sheet never makes a student look like two people. A student
+// who is present in any period that day is PRESENT; otherwise late, excused and
+// absent are resolved in that order.
+const computeTodayAttendance = async ({
+  classWhere = {},
+  studentWhere = {},
+  classCount,
+  studentCount,
+} = {}) => {
+  const date = kabulDateKey(new Date());
+  const sessions = await prisma.attendanceSession.findMany({
+    where: {
+      attendanceDate: new Date(`${date}T00:00:00.000Z`),
+      ...(Object.keys(classWhere).length ? { class: classWhere } : {}),
+    },
+    select: {
+      classId: true,
+      entries: { select: { studentId: true, status: true } },
+    },
+  });
+
+  const statusesByStudent = new Map();
+  const markedClasses = new Set();
+  for (const session of sessions) {
+    markedClasses.add(session.classId);
+    for (const entry of session.entries) {
+      if (!statusesByStudent.has(entry.studentId)) {
+        statusesByStudent.set(entry.studentId, new Set());
+      }
+      statusesByStudent.get(entry.studentId).add(entry.status);
+    }
+  }
+
+  const counts = { present: 0, late: 0, absent: 0, excused: 0 };
+  for (const statuses of statusesByStudent.values()) {
+    if (statuses.has("PRESENT")) counts.present += 1;
+    else if (statuses.has("LATE")) counts.late += 1;
+    else if (statuses.has("EXCUSED")) counts.excused += 1;
+    else if (statuses.has("ABSENT")) counts.absent += 1;
+  }
+
+  const marked = statusesByStudent.size;
+  const attended = counts.present + counts.late;
+  const [resolvedClassCount, resolvedStudentCount] = await Promise.all([
+    classCount ?? prisma.class.count({ where: classWhere }),
+    studentCount ??
+      prisma.student.count({
+        where: { status: "ACTIVE", ...studentWhere },
+      }),
+  ]);
+
+  return {
+    date,
+    present: counts.present,
+    late: counts.late,
+    absent: counts.absent,
+    excused: counts.excused,
+    marked,
+    attendanceRate: marked ? Math.round((attended / marked) * 1000) / 10 : 0,
+    classesMarked: markedClasses.size,
+    classCount: resolvedClassCount,
+    studentCount: resolvedStudentCount,
+  };
+};
+
 const buildSummary = async (scope) => {
   const { startOfMonth, endOfMonth } = monthWindow();
 
@@ -179,7 +245,10 @@ const buildSummary = async (scope) => {
   const totalRefundCents = toCents(totalRefund._sum.amount);
   const totalSalaryCents = toCents(totalSalary._sum.amount);
   const totalExpenseCents = toCents(totalExpense._sum.amount);
-  const batchSnapshot = await computeBatchSnapshot();
+  const [batchSnapshot, todayAttendance] = await Promise.all([
+    computeBatchSnapshot(),
+    computeTodayAttendance({ classCount, studentCount }),
+  ]);
 
   return {
     monthlyFeeCollected: fromCents(monthlyFeeCents),
@@ -199,6 +268,7 @@ const buildSummary = async (scope) => {
     classCount,
     feeTypeCount,
     batchSnapshot,
+    todayAttendance,
     recentReceipts: recentReceipts.map((receipt) => {
       const amountCents = toCents(receipt.amount);
       const refundedCents = sumCents((receipt.refunds ?? []).map((refund) => refund.amount));
@@ -264,10 +334,18 @@ export const getTeacherDashboard = async (userId) => {
     }),
   ]);
 
+  const todayAttendance = await computeTodayAttendance({
+    classWhere: scope,
+    studentWhere: studentScope(ROLES.TEACHER, userId),
+    classCount,
+    studentCount,
+  });
+
   return {
     classCount,
     studentCount,
     materialCount,
+    todayAttendance,
     classes: classes.map((classRecord) => ({
       id: classRecord.id,
       name: classRecord.name,

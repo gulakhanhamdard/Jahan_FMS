@@ -17,6 +17,29 @@ const emptyShift = { name: "", startTime: "", endTime: "", archived: false };
 const dateOnly = (value) => (value ? String(value).slice(0, 10) : "");
 const timeOnly = (value) => (value ? String(value).slice(0, 5) : "");
 
+const ViewToggle = ({ value, onChange, activeCount, archivedCount }) => (
+  <div className="inline-flex rounded-lg border border-slate-300 bg-white p-1">
+    {[
+      { id: "active", label: `Active (${activeCount})` },
+      { id: "archived", label: `Archived (${archivedCount})` },
+    ].map((item) => (
+      <button
+        key={item.id}
+        type="button"
+        aria-pressed={value === item.id}
+        onClick={() => onChange(item.id)}
+        className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+          value === item.id
+            ? "bg-teal-600 text-white"
+            : "text-slate-600 hover:bg-slate-50"
+        }`}
+      >
+        {item.label}
+      </button>
+    ))}
+  </div>
+);
+
 const BatchFields = ({ value, onChange, idPrefix }) => (
   <div className="grid gap-3 sm:grid-cols-2">
     <FormField label="Batch name" htmlFor={`${idPrefix}-name`} hint="e.g. Winter 2027 or Spring 2027">
@@ -131,6 +154,8 @@ const AcademicSetupPage = () => {
 
   const [batches, setBatches] = useState([]);
   const [shifts, setShifts] = useState([]);
+  const [batchView, setBatchView] = useState("active");
+  const [shiftView, setShiftView] = useState("active");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -255,6 +280,23 @@ const AcademicSetupPage = () => {
     }
   };
 
+  const toggleBatchArchived = async (batch) => {
+    try {
+      const result = await api.patch(`/academic/batches/${batch.id}`, {
+        archived: !batch.archived,
+      });
+      const synced = showMutationFeedback(
+        toast,
+        result,
+        batch.archived ? `"${batch.name}" restored` : `"${batch.name}" archived`,
+      );
+      if (!synced) return;
+      await refresh();
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
   const handleShiftCreate = async (event) => {
     event.preventDefault();
     if (!shiftDraft.name.trim()) {
@@ -323,6 +365,23 @@ const AcademicSetupPage = () => {
       setDeletingShift(null);
     } finally {
       setDeleteBusy(false);
+    }
+  };
+
+  const toggleShiftArchived = async (shift) => {
+    try {
+      const result = await api.patch(`/academic/shifts/${shift.id}`, {
+        archived: !shift.archived,
+      });
+      const synced = showMutationFeedback(
+        toast,
+        result,
+        shift.archived ? `"${shift.name}" restored` : `"${shift.name}" archived`,
+      );
+      if (!synced) return;
+      await refresh();
+    } catch (err) {
+      toast.error(err.message);
     }
   };
 
@@ -417,6 +476,13 @@ const AcademicSetupPage = () => {
     },
   ];
 
+  const activeBatches = batches.filter((batch) => !batch.archived);
+  const archivedBatches = batches.filter((batch) => batch.archived);
+  const visibleBatches = batchView === "archived" ? archivedBatches : activeBatches;
+  const activeShifts = shifts.filter((shift) => !shift.archived);
+  const archivedShifts = shifts.filter((shift) => shift.archived);
+  const visibleShifts = shiftView === "archived" ? archivedShifts : activeShifts;
+
   return (
     <div className="space-y-8">
       <PageHeader
@@ -430,20 +496,39 @@ const AcademicSetupPage = () => {
 
       <DataTable
         title="Batches"
-        count={batches.length}
+        count={visibleBatches.length}
         loading={loading}
-        rows={batches}
+        rows={visibleBatches}
         columns={batchColumns}
         searchPlaceholder="Search batches..."
         searchKeys={["name", "code"]}
+        toolbar={
+          <ViewToggle
+            value={batchView}
+            onChange={setBatchView}
+            activeCount={activeBatches.length}
+            archivedCount={archivedBatches.length}
+          />
+        }
         addButton={
           canManage ? { label: "Add batch", onClick: () => { setBatchDraft(emptyBatch); setCreatingBatch(true); } } : undefined
         }
-        emptyMessage="No batches yet. Add Winter and Spring to start grouping students."
+        emptyMessage={
+          batchView === "archived"
+            ? "No archived batches."
+            : batches.length > 0
+              ? "All batches are archived. Restore one or add a new batch."
+              : "No batches yet. Add Winter and Spring to start grouping students."
+        }
         rowActions={(batch) =>
           canManage
             ? [
                 { label: "Edit", icon: "edit", onClick: () => openBatchEdit(batch) },
+                {
+                  label: batch.archived ? "Restore" : "Archive",
+                  icon: batch.archived ? "check" : "eyeOff",
+                  onClick: () => toggleBatchArchived(batch),
+                },
                 {
                   label: "Delete",
                   icon: "trash",
@@ -457,20 +542,39 @@ const AcademicSetupPage = () => {
 
       <DataTable
         title="Shifts"
-        count={shifts.length}
+        count={visibleShifts.length}
         loading={loading}
-        rows={shifts}
+        rows={visibleShifts}
         columns={shiftColumns}
         searchPlaceholder="Search shifts..."
         searchKeys={["name"]}
+        toolbar={
+          <ViewToggle
+            value={shiftView}
+            onChange={setShiftView}
+            activeCount={activeShifts.length}
+            archivedCount={archivedShifts.length}
+          />
+        }
         addButton={
           canManage ? { label: "Add shift", onClick: () => { setShiftDraft(emptyShift); setCreatingShift(true); } } : undefined
         }
-        emptyMessage="No shifts yet."
+        emptyMessage={
+          shiftView === "archived"
+            ? "No archived shifts."
+            : shifts.length > 0
+              ? "All shifts are archived. Restore one or add a new shift."
+              : "No shifts yet."
+        }
         rowActions={(shift) =>
           canManage
             ? [
                 { label: "Edit", icon: "edit", onClick: () => openShiftEdit(shift) },
+                {
+                  label: shift.archived ? "Restore" : "Archive",
+                  icon: shift.archived ? "check" : "eyeOff",
+                  onClick: () => toggleShiftArchived(shift),
+                },
                 {
                   label: "Delete",
                   icon: "trash",

@@ -107,6 +107,16 @@ export const validateStaffSalaryUpdate = (req, res, next) => {
   next();
 };
 
+export const validatePayrollRun = (req, res, next) => {
+  const periodMonth = req.body?.periodMonth ?? req.query?.periodMonth;
+
+  if (!periodMonth || typeof periodMonth !== "string" || !PERIOD_MONTH_PATTERN.test(periodMonth)) {
+    return res.status(400).json({ message: "periodMonth must be in YYYY-MM format" });
+  }
+
+  next();
+};
+
 export const validateSalaryPayment = (req, res, next) => {
   const { staffId, periodMonth, amount, paidOn } = req.body;
 
